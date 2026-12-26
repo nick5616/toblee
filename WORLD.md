@@ -38,7 +38,9 @@ Queen Trine can feel which way that is. She cannot turn that way. It may be the 
 
 It is a pyramid too. Down points toward its middle, so the centre of each face is the lowest place on that face, and walking outward is walking uphill. The air and the water pool in the middle, and the edges are mountains that stand out past the sky. Everyone lives at the bottom of a flat thing.
 
-It rests on one face. Each evening it tips onto the next. That is the Fold, and it is why you want to be inside.
+It cannot spin, because spinning is a round thing to do: every moment of a spin is a new direction, and a universe that counts corners does not do in-between. Even empty space has a grain here, with notches a pyramid can sit in. So the planet leans. It leans a little further every hour, which is why the sun crosses the sky, and when it has leaned as far as it can it goes over onto its next face, all at once, by 109.47 degrees. That is the angle between the directions two faces of a real pyramid point. The moons turn the same way, in clicks, on orbits with three corners.
+
+The tip is called the Fold, and it is why you want to be inside.
 
 ## Hives
 

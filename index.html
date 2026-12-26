@@ -18,20 +18,20 @@
   <div id="quota">
     <svg viewBox="0 0 64 58" aria-hidden="true"><defs><clipPath id="qc"><path d="M32 5 60 53H4z"/></clipPath></defs>
       <path d="M32 5 60 53H4z" class="cell"/><g clip-path="url(#qc)"><rect id="qfill" x="0" y="58" width="64" height="60"/></g><path d="M32 5 60 53H4z" class="rim"/></svg>
-    <div><b id="qnum">0</b><span id="qlab">of 20 honey</span></div>
+    <div><b id="qnum">0</b><span id="qlab">of 20 honey</span><div id="rank"><span>Hatchling</span><div><i></i></div></div></div>
   </div>
   <div id="sun"><svg viewBox="0 0 200 46" aria-hidden="true"><path d="M8 40Q100 -22 192 40" class="arc"/><path d="M160 21Q178 30 192 40" class="late"/><g id="sunmark"><path d="M0-8 7.5 5H-7.5z"/></g></svg><span id="sunlab">morning</span></div>
   <div id="menu"><button id="bclose" aria-label="Look closer"><svg viewBox="0 0 24 24"><path d="M12 4 21 19H3zM12 4v9M12 13l9 6M12 13l-9 6"/></svg><kbd>X</kbd></button><button id="bnote" aria-label="Notebook"><svg viewBox="0 0 24 24"><path d="M5 4h11l3 3v13H5zM9 10h6M9 14h6"/></svg><kbd>Tab</kbd></button><button id="bpause" aria-label="Pause"><svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg><kbd>P</kbd></button></div>
   <div id="carry"><div id="pips"></div><div id="belly"><i></i></div><span id="carrylab">nectar</span></div>
-  <div id="tutor" role="status"></div>
-  <div id="law" role="status"><small>New thing that is true</small><b></b><p></p></div>
+  <div id="tutor" role="status"><span></span><i class="bar"></i></div>
+  <div id="law" role="status"><small>New thing that is true</small><b></b><p></p><button id="lawok"><kbd>Z</kbd>Got it</button><i class="bar"></i></div>
   <div id="fan"><svg viewBox="0 0 120 108"><path d="M60 8 112 98H8z" class="cell"/><path d="M60 8 112 98H8z" id="fanband"/><path d="M60 8 112 98H8z" id="fanfill"/><path d="M60 8 112 98H8z" class="rim"/></svg><span id="fanlab"></span></div>
   <div id="stick"><i></i></div>
   <button id="bact" hidden><span></span></button>
   <button id="bcall" hidden><svg viewBox="0 0 24 24"><path d="M12 5 19 18H5zM2 9l2 3M22 9l-2 3"/></svg><span>Buzz</span></button>
   <div id="cross"></div>
 </div>
-<div id="talk" hidden><b></b><p></p><div></div></div>
+<div id="talk" hidden><b></b><div id="feels" hidden></div><p></p><div id="opts"></div><i class="bar"></i></div>
 <div id="title">
   <h1 aria-label="Toblee or Not Toblee"></h1>
   <p>an acute bee simulator</p>
@@ -39,7 +39,8 @@
   <small id="load">Growing a field</small>
 </div>
 <div id="panel" hidden><div id="sheet"></div></div>
-<div id="cine"></div>
+<div id="cine"><p><span></span><i class="bar"></i></p></div>
+<button id="skip" hidden><kbd>E</kbd>Skip</button>
 <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

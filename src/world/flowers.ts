@@ -109,7 +109,7 @@ const VERT = /* glsl */ `
   void main(){
     vec3 p=position; vec4 w=modelMatrix*instanceMatrix*vec4(p,1.); mat3 m=mat3(instanceMatrix);
     float s=min(p.y*p.y,1.6); float g=n2(instanceMatrix[3].xz*.03+vec2(uTime*.55,uTime*.24))-.3;
-    w.xz+=vec2(.8,.35)*s*(g*1.3+sin(uTime*1.3+aInst.y*20.)*.18);
+    w.xz+=vec2(.8,.35)*s*(g*1.3+sin(uTime*1.3+aInst.y*20.)*.18)+uLean*s*3.2;
     vP=w.xyz; vN=normalize(m*normal); vUv2=aUv; vK=aKind; vCh=aInst.x; vH=min(p.y,1.);
     gl_Position=projectionMatrix*viewMatrix*w;
   }`;

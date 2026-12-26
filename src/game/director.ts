@@ -50,7 +50,7 @@ export class Director {
   private frame(shot: Shot, t: number): Frame {
     const s = this.speaker ? this.b() : this.a(), l = this.speaker ? this.a() : this.b(), dir = v(l).sub(s).setY(0).normalize();
     const f = shot(s, l, dir, this.side(this.sign), this.still ? 0 : t), aspect = innerWidth / innerHeight;
-    const wide = shot === PAIR.profile || shot === PAIR.circle || shot === QUEEN.side, room = aspect < 0.8 ? (wide ? 1.8 : 1.6) : 1;
+    const wide = shot === PAIR.profile || shot === PAIR.circle || shot === QUEEN.side, room = aspect < 0.8 ? (shot === PAIR.profile ? 2.5 : wide ? 2 : 1.6) : 1;
     if (room > 1) f.p.sub(f.look).multiplyScalar(room).add(f.look);
     // the words sit along the bottom, so aim a little low to lift faces above them
     f.look.y -= f.p.distanceTo(f.look) * Math.tan((f.fov * Math.PI) / 360) * 0.34;

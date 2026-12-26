@@ -6,6 +6,8 @@ import * as THREE from 'three';
 const u = <T>(value: T) => ({ value });
 export const U = {
   uTime: u(0),
+  /** Which way the world is tipping, in x and z, 0 most of the day. */
+  uLean: u(new THREE.Vector2()),
   uSun: u(new THREE.Vector3(0.4, 0.3, -0.8).normalize()),
   uSunCol: u(new THREE.Color(1, 0.7, 0.35)),
   uTop: u(new THREE.Color(0.2, 0.4, 0.7)),
@@ -26,7 +28,7 @@ export const U = {
 export const COMMON = /* glsl */ `
 precision highp float;
 precision highp sampler2D;
-uniform float uTime, uFog, uShadowOn, uStars;
+uniform vec2 uLean; uniform float uTime, uFog, uShadowOn, uStars;
 uniform vec3 uSun, uSunCol, uTop, uHor, uAmb, uGround;
 uniform mat4 uShadowMat;
 uniform sampler2D uShadowMap, uHeight, uTint;

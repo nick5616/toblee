@@ -21,6 +21,8 @@ export class Input {
   glide = '';
   /** X: look closer. */
   closer = false;
+  /** Z: put the current card away. */
+  dismiss = false;
   /** Arrow keys were used to look this frame. */
   keyLook = false; keyPitch = false;
   onUnlock: (() => void) | null = null;
@@ -44,6 +46,7 @@ export class Input {
       if (e.code === 'KeyF') this.call = true;
       if (e.code === 'KeyV') this.view = true;
       if (e.code === 'KeyX') this.closer = true;
+      if (e.code === 'KeyZ') this.dismiss = true;
       if (e.code === 'Tab' || e.code === 'KeyN') { this.note = true; e.preventDefault(); }
       if (/^(Digit|Numpad)[1-4]$/.test(e.code)) this.choose = Number(e.code.slice(-1));
       if (/^Key[GHTQR]$/.test(e.code) && !e.ctrlKey && !e.metaKey) this.glide = e.code[3];
@@ -139,5 +142,5 @@ export class Input {
     }
   }
   /** Clear one-frame signals. */
-  flush(): void { this.dx = this.dy = 0; this.tap = null; this.act = this.call = this.view = this.note = false; this.choose = 0; this.glide = ''; this.closer = false; }
+  flush(): void { this.dx = this.dy = 0; this.tap = null; this.act = this.call = this.view = this.note = false; this.choose = 0; this.glide = ''; this.closer = false; this.dismiss = false; }
 }

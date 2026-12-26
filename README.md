@@ -38,6 +38,8 @@ Nothing on desktop needs the mouse. It is only an optional way to look around, s
 | Answer in a conversation | 1 to 4 | Tap |
 | Buzz for help | F | The red button, when a Round is near |
 | Look closer (your own atoms) | X | The pyramid button |
+| Put a card away early | Z | Got it |
+| Skip a scene | E, or any key | Tap |
 | Notebook, pause | Tab, P | Corner buttons |
 | Bee's eye view | V | Pause menu |
 
@@ -58,6 +60,8 @@ Our universe is stingy with surface, so small things end up round. This one is s
 - `src/hive/`: the inside of a hive (combs, brood, pollen, honey, house bees), the queen, the bank tubes. The outside is `createHives` in `src/world/scenery.ts`; both use `HIVE_R`.
 - `src/game/director.ts`: the camera during conversations.
 - `src/game/closer.ts`: the look-closer scenes.
+- `src/game/planet.ts`: the planet from outside, for the Fold, the morning and the opening.
+- `src/game/bonds.ts`: friendships (what each bee has been through with you, and what it thinks) and your rank.
 - `src/game/game.ts`: the day loop, flying, camera, interactions.
 - `src/core/input.ts`: controls. `src/core/audio.ts`: all sound, made with oscillators.
 

@@ -15,6 +15,7 @@ import { combSpot, confine, hivePath, STATION } from '../hive/interior';
 import type { BeeLook } from './model';
 import type { Round } from './round';
 import { CHAT } from '../game/lore';
+import { newBond, type Bond } from '../game/bonds';
 
 export interface Memory { est: number; at: number; from: string }
 export type State = 'forage' | 'sip' | 'home' | 'explore' | 'flee' | 'rally' | 'follow' | 'chat' | 'play' | 'deposit' | 'fan' | 'dance' | 'watch' | 'nap' | 'leave' | 'tube';
@@ -23,6 +24,8 @@ export interface World {
   player: { pos: THREE.Vector3; vel: THREE.Vector3; where: 'wild' | 'hive' | 'tube'; hive: number; load: number; yaw: number };
   /** Honey a home bee just finished. */
   onHoney: (b: Bee, amount: number) => void;
+  /** A bee went where the player's dance pointed; was it worth it? */
+  onTip: (b: Bee, good: boolean) => void; playerName: () => string;
   onSip: (b: Bee, f: Flower) => void;
 }
 const V = new THREE.Vector3(), W = new THREE.Vector3(), NAV = new THREE.Vector3();
@@ -35,10 +38,10 @@ export class Bee {
   where: 'wild' | 'hive' = 'hive';
   state: State = 'nap';
   trait = { bold: Math.random(), social: Math.random(), curious: Math.random(), care: 0.5 + Math.random() * 0.5 };
-  trust = 0.3; load = 0; sp = 0; stun = 0; phase = Math.random(); grip = 0;
+  bond: Bond = newBond(); load = 0; sp = 0; stun = 0; phase = Math.random(); grip = 0;
   mem = new Map<number, Memory>();
-  say = ''; sayT = 0;
-  followT = 0; tubeT = 0; met = false;
+  say = ''; sayT = 0; sayMax = 1;
+  followT = 0; tubeT = 0;
   readonly look: BeeLook;
   private think = Math.random(); private timer = 0; private goal = new THREE.Vector3(); private flower: Flower | null = null;
   private pal: Bee | null = null; private danced = 0; private rallyTo: Round | null = null; private slot = 0; private wob = Math.random() * 99;
@@ -54,7 +57,10 @@ export class Bee {
     this.timer = Math.random() * 14;
     this.pos.set((Math.random() - 0.5) * 16, -14 + Math.random() * 22, 14 + Math.random() * 24);
   }
-  speak(s: string, t = 4): void { this.say = s; this.sayT = t; }
+  get trust(): number { return this.bond.t; }
+  set trust(v: number) { this.bond.t = clamp(v); }
+  get met(): boolean { return this.bond.talks + this.bond.framed > 0; }
+  speak(s: string, t = 4): void { this.say = s; this.sayT = this.sayMax = Math.max(t * 1.4, 2 + s.length / 13); }
   remember(p: number, est: number, clock: number, from: string): void {
     const m = this.mem.get(p);
     if (!m || m.at < clock - 0.01) this.mem.set(p, { est, at: clock, from });
@@ -214,6 +220,7 @@ export class Bee {
         const d = this.seek(this.goal, SP, dt, 10);
         if (d < 22) {
           const p = w.flowers.patches.reduce((a, b) => (Math.hypot(a.x - this.goal.x, a.z - this.goal.z) < Math.hypot(b.x - this.goal.x, b.z - this.goal.z) ? a : b));
+          if (this.mem.get(p.id)?.from === w.playerName()) w.onTip(this, w.flowers.patchCharge(p) > 0.35);
           this.remember(p.id, w.flowers.patchCharge(p), w.clock, this.name); // seen with own eye
           const f = p.flowers.filter((q) => q.charge > 0.3).sort((a, b) => this.pos.distanceToSquared(V.set(a.x, a.y, a.z)) - this.pos.distanceToSquared(W.set(b.x, b.y, b.z)))[Math.floor(Math.random() * 2)];
           if (f) { this.flower = f; this.state = 'sip'; this.timer = 9; } else this.think = 0;

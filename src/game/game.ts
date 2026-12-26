@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { Audio } from '../core/audio';
 import { Input } from '../core/input';
-import { angleDiff, clamp, damp, lerp, pick, smooth } from '../core/math';
+import { angleDiff, clamp, damp, lerp, mulberry, pick, smooth } from '../core/math';
 import { pickQuality } from '../core/quality';
 import { persist, save } from '../core/save';
 import { Bee, type World } from '../bees/brain';
@@ -12,7 +12,7 @@ import { clingMatrix, confine, confineCam, hivePath, Interior, STATION } from '.
 import { Tube } from '../hive/tube';
 import { Pipeline } from '../render/pipeline';
 import { U } from '../render/shared';
-import { Flowers, type Flower } from '../world/flowers';
+import { Flowers, type Flower, type Patch } from '../world/flowers';
 import { Pollen, Ribbon } from '../world/fx';
 import { Grass } from '../world/grass';
 import { col, HIVES, regionAt, SITES, SPECIES, WORLD } from '../world/places';
@@ -20,13 +20,15 @@ import { createCrystals, createHives, createSites, createTrees, pushOut, treeSpo
 import { createMotes, createSky, setHiveLight, setHour } from '../world/sky';
 import { createTerrain, surfaceAt } from '../world/terrain';
 import { Closer, STEPS } from './closer';
+import { pips, rank, tier } from './bonds';
 import { Director } from './director';
+import { Planet, type Trip } from './planet';
 import { BEE_NAMES, DAY_END, LAWS, QUEEN, QUEEN_NEW, REGION_LINES } from './lore';
 import { STRIPES, UI, type Mark } from './ui';
 
 const DAY = 400; // seconds of light
-type Mode = 'title' | 'intro' | 'wild' | 'tube' | 'hive' | 'night' | 'closer';
-interface Auto { get: () => THREE.Vector3; near: number; done: () => void; kind: 'flower' | 'go'; label: string }
+type Mode = 'title' | 'intro' | 'wild' | 'tube' | 'hive' | 'night' | 'closer' | 'planet';
+interface Auto { get: () => THREE.Vector3; near: number; done: () => void; kind: 'flower' | 'go'; label: string; flower?: () => Flower }
 const HONEY = new THREE.Vector3(-12.4, STATION.basin.y, STATION.basin.z); // the open cell itself
 const V = new THREE.Vector3(), W = new THREE.Vector3(), Q = new THREE.Quaternion(), E = new THREE.Euler(), M = new THREE.Matrix4();
 
@@ -39,7 +41,7 @@ export class Game {
   readonly cam = new THREE.PerspectiveCamera(68, 1, 0.15, 2600);
   private wild = new THREE.Scene();
   private grass: Grass; readonly flowers = new Flowers(); readonly hives: Hive[];
-  private inside: Interior; private closer = new Closer(); private director = new Director(); private tube = new Tube();
+  private inside: Interior; private closer = new Closer(); private planet = new Planet(); private after: () => void = () => undefined; private nightT = 0;  private director = new Director(); private tube = new Tube();
   private beesR: BeeRenderer; private pollen = new Pollen();
   private field = [new Ribbon(), new Ribbon(), new Ribbon()]; private frame = [new Ribbon(), new Ribbon(), new Ribbon()]; private bolt = new Ribbon(); private boltT = 0;
   readonly bees: Bee[] = []; readonly rounds = [new Round(0), new Round(1), new Round(2)];
@@ -50,7 +52,7 @@ export class Game {
   };
   honey = 0; private raw = 0; private fan = 0; private fanning = false; private missed = false;
   private auto: Auto | null = null; private latched: Flower | null = null; private sipT = 0;
-  private seen = new Map<number, number>(); private way: Mark | null = null; private danceT = 0;
+  private seen = new Map<number, number>(); private way: { patch: number; mark: Mark } | null = null; private beam = new Ribbon(); private danceT = 0;
   private tubeRide = { t: 0, len: 2.4, in: true, hive: 0, door: 0 };
   private camPos = new THREE.Vector3(); private camLook = new THREE.Vector3(); private shake = 0; private fade = 0; private dread = 0; private region = '';
   private look: BeeLook = { base: col(HIVES[0].base), stripe: col(STRIPES[save.stripe]), shape: [0, 1, 1] };
@@ -69,27 +71,30 @@ export class Game {
     this.inside = new Interior(t === 'high' ? 2.8 : t === 'medium' ? 3.4 : 4.2, t === 'high' ? 64 : t === 'medium' ? 30 : 14);
     this.beesR = new BeeRenderer(48 + this.inside.crowd.length, this.q.fur, this.q.tier === 'low' ? 5 : 12);
     this.wild.add(terrain, this.grass.group, this.flowers.group, createTrees(this.q.leaves), createCrystals(), h.group, createSites(), createSky(), createMotes(this.q.motes));
-    this.wild.add(...this.rounds.map((r) => r.mesh), ...this.field.map((r) => r.mesh), ...this.frame.map((r) => r.mesh), this.bolt.mesh);
+    this.wild.add(...this.rounds.map((r) => r.mesh), ...this.field.map((r) => r.mesh), ...this.frame.map((r) => r.mesh), this.bolt.mesh, this.beam.mesh);
     this.frame.forEach((r) => { r.u.uC.value.set(1, 0.85, 0.45).multiplyScalar(2.2); r.u.uWid.value = 0.12; });
     this.bolt.u.uC.value.set(0.8, 0.9, 1).multiplyScalar(5); this.bolt.u.uWid.value = 1.1; this.bolt.u.uJit.value = 26;
-    const names = [...BEE_NAMES].filter((n) => n !== save.name).sort(() => Math.random() - 0.5);
+    // The same bees live here every time you come back, with the same names and tempers.
+    const who = mulberry(3333), names = BEE_NAMES.map((n) => ({ n, k: who() })).sort((a, b) => a.k - b.k).map((q) => (q.n === save.name ? `Other ${q.n}` : q.n));
     HIVES.forEach((_, hi) => { for (let i = 0; i < (hi ? 6 : 20); i++) this.bees.push(new Bee(this.bees.length, names[this.bees.length % names.length] + (this.bees.length >= names.length ? ' II' : ''), hi)); });
-    for (const b of this.bees) { // everyone starts the day knowing one place near home
-      const c = this.hives[b.hive].center, near = [...this.flowers.patches].sort((p, q) => Math.hypot(p.x - c.x, p.z - c.z) - Math.hypot(q.x - c.x, q.z - c.z));
-      const p = near[Math.floor(Math.random() * 5)];
-      b.remember(p.id, 0.8, 0.02, 'yesterday');
-      if (b.id % 3 === 0) { b.where = 'wild'; b.pos.set(p.x + Math.random() * 30 - 15, surfaceAt(p.x, p.z) + 14, p.z + Math.random() * 30 - 15); b.state = 'forage'; }
+    for (const b of this.bees) { b.trait = { bold: who(), social: who(), curious: who(), care: 0.5 + who() * 0.5 }; b.bond = { ...b.bond, ...save.bonds[b.id] }; save.bonds[b.id] = b.bond; }
+    this.sleepOn();
+    for (const b of this.bees) if (b.id % 3 === 0) { // a third of them are already out
+      const p = this.flowers.patches[[...b.mem.keys()][0]];
+      b.where = 'wild'; b.pos.set(p.x + Math.random() * 30 - 15, surfaceAt(p.x, p.z) + 14, p.z + Math.random() * 30 - 15); b.state = 'forage';
     }
     const g = this;
     this.world = {
       get time() { return save.settings.drift ? 0.4 : g.time; }, get clock() { return g.clock; }, flowers: this.flowers, hives: this.hives, bees: this.bees, rounds: this.rounds,
       player: { pos: this.me.pos, vel: this.me.vel, get where() { return g.mode === 'hive' ? 'hive' as const : g.mode === 'wild' ? 'wild' as const : 'tube' as const; }, get hive() { return g.me.hive; }, get load() { return g.carried; }, get yaw() { return g.me.yaw; } },
-      onHoney: () => undefined,
+      onHoney: () => undefined, playerName: () => save.name,
+      onTip: (b, good) => { if (good) b.bond.good++; else b.bond.bad++; this.regard(b, good ? 0.07 : -0.05); },
       onSip: (b, f) => { if (b.pos.distanceTo(this.cam.position) < 60 && this.mode === 'wild') this.pollen.emit(V.set(f.x, f.y + 0.7, f.z), W.set(Math.random() - 0.5, -1, Math.random() - 0.5).multiplyScalar(3), col(SPECIES[f.species].pollen), 0.1, 0.7, () => b.pos); },
     };
     this.ui.onChoice = null;
     this.input.bindAct(document.getElementById('bact')!);
     document.getElementById('bcall')!.addEventListener('pointerdown', (e) => { e.preventDefault(); this.input.call = true; });
+    document.getElementById('lawok')!.onclick = () => this.ui.dismiss();
     document.getElementById('bclose')!.onclick = () => { this.input.closer = true; };
     document.getElementById('bnote')!.onclick = () => this.openPanel('note');
     document.getElementById('bpause')!.onclick = () => this.openPanel('pause');
@@ -99,34 +104,62 @@ export class Game {
     addEventListener('resize', () => this.pipe.resize());
     this.audio.on = save.settings.sound; this.audio.wings = save.settings.buzz ? 1 : 0.2;
   }
-  get cap(): number { return 12 + (this.perk('scalene') ? 8 : 0); }
+  /** Change how a bee feels about you, and say so when it crosses a line. */
+  private regard(b: Bee, d: number): void {
+    const was = tier(b.bond).n; b.trust += d; const now = tier(b.bond);
+    if (now.n > was && was > 0) { this.audio.chime('good'); this.ui.tutor(now.n === 4 ? `${b.name} would hold a corner for you now.` : `${b.name} thinks of you as ${now.name} now.`, 5); }
+  }
+  /** Honey with your name on it. */
+  private earn(n: number): void {
+    const was = rank(save.honey).n; this.honey += n; save.honey += n; const now = rank(save.honey);
+    if (now.n > was) setTimeout(() => { this.audio.chime('great'); this.ui.tutor(`You are a ${now.name} now. That is one more pocket for pollen.`, 6); }, 2200);
+  }
+  get cap(): number { return 12 + rank(save.honey).n + (this.perk('scalene') ? 8 : 0); }
   get carried(): number { return this.me.load.reduce((a, b) => a + b, 0); }
   get quota(): number { return Math.min(70, 15 + save.day * 5); }
   private perk = (id: string) => (save.friends[id] ?? 0) >= 30;
-  private once(k: string, text: string, secs = 7): void { if (this.steps.has(k)) return; this.steps.add(k); this.ui.tutor(text, secs); }
+  private once(k: string, text: string, secs = 7, urgent = false): void { if (this.steps.has(k)) return; this.steps.add(k); if (urgent) this.ui.tutor(text, secs); else this.ui.tip(text); }
   private key(label: string, k: string): string { return this.input.touch ? label : `${label} (${k})`; }
   private tip(desk: string, touch: string): string { return this.input.touch ? touch : desk; }
+
+  /** Overnight, a bee keeps its two best places and forgets the rest; a new one starts with somewhere near home. */
+  private sleepOn(): void {
+    for (const b of this.bees) {
+      const c = this.hives[b.hive].center, P = this.flowers.patches;
+      const kept = [...b.mem.entries()].sort((x, y) => y[1].at - x[1].at).slice(0, 2).map(([id, m]) => ({ id, from: m.from }));
+      const near = [...P].sort((p, q) => Math.hypot(p.x - c.x, p.z - c.z) - Math.hypot(q.x - c.x, q.z - c.z))[Math.floor(Math.random() * 6)];
+      b.mem.clear(); b.remember(near.id, 0.8, this.clock, 'yesterday');
+      for (const k of kept) if (k.id !== near.id) b.remember(k.id, 0.7, this.clock, k.from === save.name ? k.from : 'yesterday');
+    }
+  }
 
   // ---------------------------------------------------------------- flow
   begin(): void {
     this.audio.start(); this.input.lock();
     if (save.seenIntro) { this.introT = 99; this.startDay(); return; }
-    this.mode = 'intro'; this.introT = 0;
-    this.me.pos.set(46, 20, 236); this.me.yaw = this.me.look.yaw = Math.PI; this.me.vel.set(0, 0, -14);
+    this.orbit('arrive', () => {
+      this.mode = 'intro'; this.introT = 0; this.fade = 1;
+      this.me.pos.set(46, 20, 236); this.me.yaw = this.me.look.yaw = Math.PI; this.me.vel.set(0, 0, -14);
+    });
   }
+  /** Leave the ground and watch the planet for a moment, then carry on. */
+  private orbit(trip: Trip, after: () => void): void {
+    this.mode = 'planet'; this.planet.start(trip); this.after = after; this.ui.hush(); this.ui.skipHint(true); this.ui.cine(''); document.body.classList.add('space');
+  }
+  private land(): void { const go = this.after; this.after = () => undefined; this.ui.skipHint(false); this.ui.cine(''); document.body.classList.remove('space'); go(); }
   private startDay(): void {
-    this.time = save.day === 1 ? 0.1 : 0.02; this.honey = 0; this.raw = 0; this.fan = 0; this.missed = false; this.seen.clear(); this.way = null; this.quotaTold = false;
+    this.time = save.day === 1 ? 0.1 : 0.02; this.honey = 0; this.raw = 0; this.fan = 0; this.missed = false; this.seen.clear(); this.quotaTold = false;
     this.me.load.fill(0); this.me.belly = 1; this.me.safe = 4; this.region = 'gilt';
-    this.ui.hud.hidden = false; this.input.enabled = true; this.ui.cine('');
+    this.ui.hud.hidden = false; this.input.enabled = true; this.ui.cine(''); this.ui.skipHint(false); this.nightT = 0; this.missed = false;
     if (save.seenIntro) { this.mode = 'hive'; this.me.hive = 0; this.enterHive(0, true); } else { this.mode = 'wild'; save.seenIntro = true; persist(); }
     this.rounds.forEach((r, i) => { r.kill(i === 0 ? (save.day === 1 ? 110 : 45) : i === 1 ? (save.day > 2 ? 60 : 1e9) : save.day > 5 ? 90 : 1e9); });
     if (save.day === 1) this.ui.tutor(this.tip('Hold W to fly. Look with the arrow keys or the mouse.', 'Hold a finger anywhere to fly. Drag to steer.'), 8);
     else this.ui.tutor(`Day ${save.day}. ${save.settings.drift ? 'No hurry.' : `The hive needs ${this.quota} honey from you.`}`, 6);
   }
   private intro(dt: number): void {
-    const t = (this.introT += dt), me = this.me, buds = this.bees.filter((b) => b.hive === 0).slice(0, 5);
+    const t = (this.introT += dt * 0.72), me = this.me, buds = this.bees.filter((b) => b.hive === 0).slice(0, 5);
     // you and a few friends, flying home low over the grass, seen first through your own eyes
-    me.pos.z -= 13 * dt; me.pos.x += Math.sin(t * 0.5) * 2 * dt;
+    me.pos.z -= 9.6 * dt; me.pos.x += Math.sin(t * 0.5) * 2 * dt;
     me.pos.y += (surfaceAt(me.pos.x, me.pos.z) + 9 + Math.sin(t * 1.4) * 0.5 - me.pos.y) * damp(2, dt);
     me.yaw = Math.PI + Math.sin(t * 0.5) * 0.12; me.pitch = 0;
     buds.forEach((b, i) => {
@@ -137,8 +170,8 @@ export class Game {
       b.yaw = Math.PI + side * -0.15 + (t > 6.5 ? Math.PI * smooth(6.4 + i * 0.12, 7.2 + i * 0.12, t) * (1 - smooth(9.6, 10.4, t)) * side : 0); // they turn around to look at you
       b.pitch = 0; b.roll = Math.sin(t * 2 + i) * 0.1;
     });
-    const line = t < 0.6 ? '' : t < 3.4 ? 'You are awake, and you are flying. That is normal.' : t < 6.2 ? 'These are your friends.' : t < 8.2 ? 'They are triangles.' : t < 9.2 ? '' : t < 12 ? 'So are you.' : '';
-    this.ui.cine(line);
+    const L: [number, number, string][] = [[0.6, 3.5, 'You are awake, and you are flying. That is normal.'], [3.7, 6.1, 'These are your friends.'], [6.3, 8.4, 'They are triangles.'], [9.2, 12.2, 'So are you.']], now = L.find((l) => t >= l[0] && t < l[1]);
+    this.ui.cine(now ? now[2] : '', now ? 1 - (t - now[0]) / (now[1] - now[0]) : 0); this.ui.skipHint(t < 11);
     const out = smooth(8.5, 10, t), f = V.set(Math.sin(me.yaw), 0, Math.cos(me.yaw));
     const ang = me.yaw + Math.PI + (1 - smooth(11.6, 13.5, t)) * Math.PI * 0.9;
     this.camPos.copy(me.pos).addScaledVector(f, 0.9 * (1 - out)).add(W.set(Math.sin(ang) * 6.2 * out, 0.25 + 1.4 * out, Math.cos(ang) * 6.2 * out));
@@ -146,12 +179,13 @@ export class Game {
     if (t > 8 && !this.steps.has('atoms') && t > 11.6) { this.steps.add('atoms'); this.ui.law('atoms'); }
     if (t > 13.6) { me.look.yaw = me.yaw; me.look.pitch = -0.08; buds.forEach((b) => { b.state = 'explore'; }); this.startDay(); }
   }
-  skipIntro(): void { if (this.mode === 'intro' && this.introT > 0.8 && this.introT < 11) { this.introT = 13.7; } }
+  /** Any key, tap or click hurries a scene along. */
+  skipIntro(): void { if (this.mode === 'planet' && !this.planet.done && this.planet.t > 0.7) { this.planet.skip(); return; } if (this.mode === 'intro' && this.introT > 0.8 && this.introT < 11) { this.introT = 13.7; } }
 
   private openPanel(k: 'note' | 'pause'): void {
     if (!this.input.enabled || this.mode === 'night') return;
     this.paused = true; this.input.enabled = false; persist();
-    if (k === 'note') this.ui.notebook(() => this.closePanel());
+    if (k === 'note') this.ui.notebook(() => this.closePanel(), this.bees);
     else this.ui.pause(() => this.closePanel(), (s) => { if (s === 'sound') this.audio.mute(!save.settings.sound); if (s === 'buzz') this.audio.wings = save.settings.buzz ? 1 : 0.2; if (s === 'stripe') this.look.stripe = col(STRIPES[save.stripe]); if (s === 'drift') { if (save.settings.drift) this.rounds.forEach((r) => r.kill(1e9)); else this.rounds[0].kill(40); } });
   }
   private closePanel(): void { if (this.mode === 'night') return; this.paused = false; this.ui.close(); this.input.enabled = true; this.input.lock(); }
@@ -212,7 +246,8 @@ export class Game {
     this.latched = null;
     if (!hive && !this.talkTo && me.stun <= 0 && this.carried < this.cap - 0.01) {
       const f = this.flowers.nearest(me.pos.x, me.pos.y + 0.9, me.pos.z, 4.4, 0.05);
-      if (f) {
+      const aim = this.auto?.flower?.(); // on the way somewhere: other flowers do not get to grab you
+      if (f && !(this.auto && f !== aim)) {
         const gentle = !i.steering, y = f.y - 0.95;
         if (gentle) { want.set(f.x - me.pos.x, y - me.pos.y, f.z - me.pos.z).multiplyScalar(4.5); l.pitch *= 1 - damp(2, dt); }
         const got = this.flowers.sip(f, Math.min(this.cap - this.carried, dt * (gentle ? 3.6 : 2)));
@@ -278,12 +313,12 @@ export class Game {
     for (const s of [0, 1, 4]) this.pollen.burst(r.pos, col(SPECIES[s].pollen), 46, 26, 0.28, 2.2);
     this.audio.bolt(); setTimeout(() => this.audio.chime('great'), 350); navigator.vibrate?.([30, 30, 120]);
     const mine = this.me.pos.distanceTo(r.pos) < 20 && this.mode === 'wild';
-    for (const b of this.bees) if (b.state === 'rally') { b.state = 'explore'; if (mine) b.trust = clamp(b.trust + 0.25); b.speak(pick(['WE ARE A FRAME', 'Corners! Corners!', 'Did you see that?', 'Pi that.']), 4); }
+    for (const b of this.bees) if (b.state === 'rally') { b.state = 'explore'; if (mine) { b.bond.framed++; this.regard(b, 0.25); } b.speak(pick(['WE ARE A FRAME', 'Corners! Corners!', 'Did you see that?', 'Pi that.']), 4); }
     r.kill();
     if (!mine) return;
     save.popped++; this.ui.law('frame');
     let room = this.cap - this.carried; const add = Math.min(room, 6); this.me.load[4] += add; room -= add;
-    this.honey += 10; save.honey += 10; persist();
+    this.earn(10); persist();
     this.ui.tutor('Framed. The hive felt that. 10 honey, and a pocketful of light.', 6);
   }
 
@@ -296,6 +331,7 @@ export class Game {
     me.vel.set(0, 0, 0); me.pos.lerp(V.copy(s.pos).setY(s.pos.y + Math.sin(t * 1.9 + 2) * 0.12), damp(4, dt));
     me.yaw += angleDiff(me.yaw, s.yaw) * damp(7, dt); me.look.yaw = s.yaw; me.look.pitch = 0;
     me.pitch += (Math.sin(t * 11) * 0.11 * k - (this.talkTo === this.throne ? 0.28 : 0) - me.pitch) * damp(14, dt); me.roll += (Math.sin(t * 1.7) * 0.10 - me.roll) * damp(9, dt);
+    if (this.beat) this.ui.bar(this.ui.talk, this.beat.t / 1.7);
     if (this.beat && ((this.beat.t -= dt) <= 0 || this.input.act || this.input.choose)) { this.input.choose = 0; this.beat.run(); }
   }
 
@@ -327,7 +363,7 @@ export class Game {
       if (own && me.pos.distanceTo(STATION.floor) < 11 && this.danceT <= 0) return { text: this.seen.size ? 'Dance' : 'Dance (nothing to tell yet)', run: () => this.dance() };
     }
     const b = this.bees.filter((q) => q.tubeT <= 0 && q.where === (this.mode === 'hive' ? 'hive' : 'wild') && (this.mode !== 'hive' || q.hive === me.hive) && q.stun <= 0).sort((a, c) => a.pos.distanceToSquared(me.pos) - c.pos.distanceToSquared(me.pos))[0];
-    if (b && b.pos.distanceTo(me.pos) < (i.touch ? 9 : 8) && !['flee', 'rally'].includes(b.state)) return { text: b.state === 'follow' ? `Talk to ${b.name}` : `Say hi to ${b.name}`, run: () => this.beeTalk(b) };
+    if (b && b.pos.distanceTo(me.pos) < (i.touch ? 9 : 8) && !['flee', 'rally'].includes(b.state)) return { text: b.state === 'follow' ? `Talk to ${b.name}` : (b.met ? `Say hi to ${b.name}` : 'Say hi to someone new'), run: () => this.beeTalk(b) };
     return null;
   }
   private endTalk = () => { if (this.talkTo) this.talkTo.chat = null; this.talkTo = null; this.stand = null; this.beat = null; this.director.stop(); this.ui.hush(); };
@@ -349,10 +385,12 @@ export class Game {
   /** You say something, with the camera on you; then they answer. E or a number skips the pause. */
   private askThen(line: string, run: () => void): void {
     this.nod = 0.8; this.director.cut(1); this.audio.chime('talk');
-    this.ui.say(save.name, line, [], () => undefined); this.beat = { t: 1.15, run: () => { this.beat = null; run(); } };
+    this.ui.say(save.name, line, [], () => undefined); this.beat = { t: 1.7, run: () => { this.beat = null; run(); } };
   }
   private beeTalk(b: Bee): void {
-    this.talkTo = b; b.met = true; b.cling = null; b.trust = clamp(b.trust + 0.06); this.audio.chime('talk'); this.auto = null;
+    this.talkTo = b; b.cling = null;
+    // saying hi counts a couple of times a day; after that it is just nice
+    const first = !b.met; if (b.bond.day !== save.day) { b.bond.day = save.day; b.bond.today = 0; } b.bond.talks++; if (b.bond.today++ < 2) this.regard(b, first ? 0.02 : 0.05); persist(); this.audio.chime('talk'); this.auto = null;
     // drift together and turn to face each other, clear of grass and walls
     const me = this.me, inHive = this.mode === 'hive', mid = me.pos.clone().lerp(b.pos, 0.5), dir = b.pos.clone().sub(me.pos).setY(0);
     if (inHive) { dir.set(0, 0, b.pos.z > me.pos.z ? 1 : -1); if (Math.abs(mid.x) < 13) mid.x *= 0.5; mid.y = clamp(mid.y, -17, 24); } else mid.y = Math.max(mid.y, surfaceAt(mid.x, mid.z) + 7.5);
@@ -367,20 +405,25 @@ export class Game {
     const open = (text: string) => this.ui.say(`${b.name}, ${b.hive === this.me.hive || this.mode !== 'hive' ? `one of the ${hive.folk}` : hive.folk}`, text, [...opts, 'Bye'], (i) => { if (i === 3) { this.audio.chime('talk'); return this.endTalk(); } this.askThen(opts[i], () => {
       b.talking = 1.6; this.director.cut(0); this.audio.chime('talk');
       if (i === 0) {
-        const p = b.bestPatch(this.world);
-        if (!p) return open('Honestly? I have been following the others.');
-        const m = b.mem.get(p.id)!, e = b.belief(p, this.clock) / SPECIES[p.species].value;
-        this.way = { key: 'way', pos: new THREE.Vector3(p.x, surfaceAt(p.x, p.z) + 16, p.z), label: `${SPECIES[p.species].name}s`, color: SPECIES[p.species].pollen };
-        const src = m.from === b.name ? 'I saw it myself.' : m.from === 'yesterday' ? 'It was good yesterday.' : m.from === save.name ? 'You told me, remember?' : `${m.from} told me.`;
-        return open(`${SPECIES[p.species].name[0].toUpperCase() + SPECIES[p.species].name.slice(1)}s, over in ${regionAt(p.x, p.z).name}. ${p.flowers.length} of them, ${e > 0.75 ? 'humming full' : e > 0.4 ? 'about half full' : 'mostly drunk by now'}. ${src} I marked it for you${this.input.touch ? '' : ' (T)'}.`);
+        // Best place this bee knows that is not where you already are. If it knows nowhere, it asks around.
+        const here = (p: Patch) => this.mode === 'wild' && Math.hypot(p.x - me.pos.x, p.z - me.pos.z) < 42;
+        const knows = (q: Bee) => [...q.mem.keys()].map((id) => this.flowers.patches[id]).filter((p) => !here(p)).sort((x, y) => q.belief(y, this.clock) / (Math.hypot(y.x - me.pos.x, y.z - me.pos.z) + 120) - q.belief(x, this.clock) / (Math.hypot(x.x - me.pos.x, x.z - me.pos.z) + 120))[0];
+        let src = b, p = knows(b);
+        if (!p) for (const q of this.bees) if (q.hive === b.hive && q !== b && (p = knows(q))) { src = q; break; }
+        if (!p) return open('Honestly? Right here. I have not been anywhere else today.');
+        const m = src.mem.get(p.id)!, e = src.belief(p, this.clock) / SPECIES[p.species].value, sp = SPECIES[p.species];
+        this.way = { patch: p.id, mark: { key: 'way', pos: new THREE.Vector3(p.x, surfaceAt(p.x, p.z) + 16, p.z), label: `${sp.name}s`, color: sp.pollen } };
+        const said = src !== b ? `I have not been. ${src.name} told everyone.` : m.from === b.name ? 'I saw it myself.' : m.from === 'yesterday' ? 'It was good yesterday.' : m.from === save.name ? 'You told me, remember?' : `${m.from} told me.`;
+        const how = this.input.touch ? '' : this.mode === 'hive' ? ' Press T once you are outside.' : ' Press T to go.';
+        return open(`${sp.name[0].toUpperCase() + sp.name.slice(1)}s, over in ${regionAt(p.x, p.z).name}. ${p.flowers.length} of them, ${e > 0.75 ? 'humming full' : e > 0.4 ? 'about half full' : 'mostly drunk by now'}. ${said} I marked it for you.${how}`);
       }
       if (i === 1) {
-        if (b.state === 'follow') { b.followT = 0; b.trust = clamp(b.trust + 0.1); return open('Okay! That was good. Mind your corners.'); }
-        if (b.trait.social * 0.5 + b.trust > 0.5) { b.state = 'follow'; b.followT = 90; b.trust = clamp(b.trust + 0.1); b.speak('Right behind you!', 3); return this.endTalk(); }
+        if (b.state === 'follow') { b.followT = 0; this.regard(b, 0.06); return open('Okay! That was good. Mind your corners.'); }
+        if (b.trait.social * 0.5 + b.trust > 0.5) { b.state = 'follow'; b.followT = 90; b.bond.flew++; this.regard(b, 0.09); b.speak('Right behind you!', 3); return this.endTalk(); }
         return open(pick(['I have a patch I am in the middle of. Ask me again when I know you better.', 'I would, but I just got my load balanced.']));
       }
       if (i === 2) return open(b.mood(this.world));
-    }); });
+    }); }, b);
     b.talking = 1.6;
     open(pick([`${save.name}! ${b.trust > 0.6 ? 'I was hoping it was you.' : 'Hi hi.'}`, `Oh, ${save.name}. ${b.load > 4 ? 'Careful, I am carrying.' : 'Good corners today.'}`, b.hive ? `An Equilateral! Out here! ${save.name}, was it?` : `Morning, ${save.name}. Or whatever part of it this is.`]));
   }
@@ -402,8 +445,8 @@ export class Game {
     const c = this.hives[0].center, dir = Math.atan2(best.p.x - c.x, best.p.z - c.z);
     this.me.look.yaw = this.me.yaw = dir;
     let watched = 0, convinced = 0;
-    for (const b of this.bees) if (b.hive === 0 && b.where === 'hive' && b.tubeT <= 0) { watched++; if (Math.random() < 0.45 + b.trust * 0.6) { convinced++; b.remember(best.p.id, clamp(best.v / best.p.flowers.length / SPECIES[best.p.species].value + 0.25), this.clock, save.name); b.trust = clamp(b.trust + 0.05); setTimeout(() => b.speak(pick(['Oh! Over there!', 'Got it!', 'So many?', 'Going!']), 3), 1500 + Math.random() * 3000); } }
-    setTimeout(() => { const extra = convinced * 0.5; this.honey += extra; save.honey += extra; this.audio.chime('good'); this.ui.tutor(watched ? `${watched} watched, ${convinced} believed you. They are off to the ${SPECIES[best.p.species].name}s.${extra ? ` The hive counts ${extra} honey to your name.` : ''}` : 'You danced beautifully. Nobody was home.', 7); }, 5000);
+    for (const b of this.bees) if (b.hive === 0 && b.where === 'hive' && b.tubeT <= 0) { watched++; if (Math.random() < 0.45 + b.trust * 0.6) { convinced++; b.remember(best.p.id, clamp(best.v / best.p.flowers.length / SPECIES[best.p.species].value + 0.25), this.clock, save.name); this.regard(b, 0.02); setTimeout(() => b.speak(pick(['Oh! Over there!', 'Got it!', 'So many?', 'Going!']), 3), 1500 + Math.random() * 3000); } }
+    setTimeout(() => { const extra = convinced * 0.5; this.earn(extra); this.audio.chime('good'); this.ui.tutor(watched ? `${watched} watched, ${convinced} believed you. They are off to the ${SPECIES[best.p.species].name}s.${extra ? ` The hive counts ${extra} honey to your name.` : ''}` : 'You danced beautifully. Nobody was home.', 7); }, 5000);
   }
   private basin(dt: number): void {
     const me = this.me, near = me.pos.distanceTo(STATION.basin) < 8.5, own = me.hive === 0;
@@ -426,9 +469,9 @@ export class Game {
           const q = this.fan <= hi ? 1.3 : 0.9, made = this.raw * q; this.raw = 0; this.fan = 0;
           this.pollen.burst(HONEY, col(HIVES[me.hive].honey), 26, 9, 0.2); this.audio.chime(q > 1 ? 'great' : 'soft'); navigator.vibrate?.(q > 1 ? [20, 30, 20] : 40);
           const kind = q > 1 ? 'Perfect amber.' : 'A bit toffee, still good.';
-          if (own) { this.honey += made; save.honey += made; this.ui.tutor(`${kind} ${made.toFixed(0)} honey.`, 4); }
+          if (own) { this.earn(made); this.ui.tutor(`${kind} ${made.toFixed(0)} honey.`, 4); }
           else {
-            const h = HIVES[me.hive], was = save.friends[h.id] ?? 0; save.friends[h.id] = was + made; this.honey += made / 2; save.honey += made / 2;
+            const h = HIVES[me.hive], was = save.friends[h.id] ?? 0; save.friends[h.id] = was + made; this.earn(made / 2);
             if (was < 30 && was + made >= 30) { this.audio.chime('law'); this.ui.tutor(QUEEN_NEW(h), 9); } else this.ui.tutor(`${kind} The ${h.folk} keep half and send half home with your name on it.`, 6);
           }
           persist(); this.inside.setFill(own ? clamp(0.18 + save.honey / 900, 0.18, 0.92) : 0.5);
@@ -455,7 +498,7 @@ export class Game {
     } else {
       for (const p of this.flowers.patches) if (Math.hypot(p.x - this.me.pos.x, p.z - this.me.pos.z) < 420) for (const f of p.flowers) c.push({ p: new THREE.Vector3(f.x, f.y + 1.5, f.z), w: 58, go: () => this.goFlower(f) });
       this.hives.forEach((h) => { const m = [...h.mouths].sort((a, b) => a.pos.distanceTo(this.me.pos) - b.pos.distanceTo(this.me.pos))[0]; const fly = () => go(() => m.pos, 0.5, h.def.name); c.push({ p: m.pos, w: 80, go: fly }, { p: h.center, w: 110, go: fly }, { p: h.center.clone().setY(h.center.y + h.def.r * 0.6), w: 70, go: fly }); });
-      if (this.way) { const w = this.way.pos; c.push({ p: w, w: 60, go: () => go(() => w, 14, 'there') }); }
+      if (this.way) c.push({ p: this.way.mark.pos, w: 70, go: () => this.goMarked() });
     }
     for (const b of this.bees) if (b.tubeT <= 0 && b.where === (hive ? 'hive' : 'wild') && (!hive || b.hive === this.me.hive) && b.pos.distanceTo(this.me.pos) < 90) c.push({ p: b.pos, w: 52, go: () => go(() => b.pos, 5, b.name, () => { if (b.tubeT <= 0) this.beeTalk(b); }) });
     let best: (typeof c)[0] | null = null, bs = 1;
@@ -480,11 +523,17 @@ export class Game {
     }
     if (k === 'G') { const f = this.flowers.nearest(me.pos.x, me.pos.y, me.pos.z, 320, 0.35) ?? this.flowers.nearest(me.pos.x, me.pos.y, me.pos.z, 900, 0.2); if (f) { this.goFlower(f); this.audio.chime('soft'); } }
     if (k === 'H') { const m = this.hives[0].mouths.reduce((a, b) => (a.pos.distanceTo(me.pos) < b.pos.distanceTo(me.pos) ? a : b)); go(() => m.pos, 0.5, 'home'); }
-    if (k === 'T') { if (this.way) { const w = this.way.pos; go(() => w, 14, 'there'); } else this.ui.tutor('Nothing marked yet. Ask another bee where is good.', 3); }
+    if (k === 'T') { if (this.way) { this.goMarked(); this.audio.chime('soft'); } else this.ui.tutor('Nothing marked yet. Ask another bee where is good.', 3); }
+  }
+  /** Fly to the marked patch and start feeding, even if every flower there needs a moment. */
+  private goMarked(): void {
+    if (!this.way) return;
+    const p = this.flowers.patches[this.way.patch], me = this.me, f = [...p.flowers].sort((a, b) => b.charge - a.charge || Math.hypot(a.x - me.pos.x, a.z - me.pos.z) - Math.hypot(b.x - me.pos.x, b.z - me.pos.z))[0];
+    if (this.carried >= this.cap - 0.01) { const w = this.way.mark.pos; this.auto = { get: () => w, near: 12, done: () => undefined, kind: 'go', label: 'there' }; } else this.goFlower(f);
   }
   private goFlower(f: Flower): void {
     let cur = f;
-    this.auto = { get: () => new THREE.Vector3(cur.x, cur.y - 0.95, cur.z), near: 1.6, kind: 'flower', label: SPECIES[f.species].name, done: () => {
+    this.auto = { get: () => new THREE.Vector3(cur.x, cur.y - 0.95, cur.z), near: 1.6, flower: () => cur, kind: 'flower', label: SPECIES[f.species].name, done: () => {
       if (cur.charge > 0.06 && this.carried < this.cap - 0.01) return; // still drinking
       const n = this.flowers.patches[cur.patch].flowers.filter((q) => q.charge > 0.25).sort((a, b) => Math.hypot(a.x - cur.x, a.z - cur.z) - Math.hypot(b.x - cur.x, b.z - cur.z))[0];
       if (n && this.carried < this.cap - 0.01) cur = n; else this.auto = null; // hop to the next bell in the patch
@@ -492,10 +541,11 @@ export class Game {
   }
 
   // ---------------------------------------------------------------- the end of the day
+  private summary: () => void = () => undefined;
   private nightfall(): void {
     const home = this.mode === 'hive' || (this.mode === 'tube' && this.tubeRide.in), guest = home && (this.mode === 'hive' ? this.me.hive : this.tubeRide.hive) !== 0;
     this.missed = !home;
-    this.mode = 'night'; this.input.enabled = false; this.endTalk(); this.ui.fan(false); this.auto = null; this.ui.hideTutor(); this.ui.action(null, false);
+    this.mode = 'night'; this.nightT = 0; this.input.enabled = false; this.endTalk(); this.ui.fan(false); this.auto = null; this.ui.hideTutor(); this.ui.action(null, false);
     this.ui.law('fold');
     if (!home) { this.audio.bolt(); this.shake = 1; }
     const met = this.honey >= this.quota, made = Math.floor(this.honey);
@@ -503,27 +553,40 @@ export class Game {
     if (met) this.audio.chime('great'); else this.audio.chime('soft');
     const day = save.day; save.day++; persist();
     const where = this.missed ? 'The planet tipped with you still out in it. The queen reached out along the Gap and pulled you home by your corners. Your pollen stayed outside.' : guest ? `You slept over at ${HIVES[this.me.hive].name}, folded in among the ${HIVES[this.me.hive].folk}.` : 'You are home. The planet leans, holds its breath, and lies down on its next side.';
-    setTimeout(() => {
+    this.summary = () => {
       this.paused = true;
       this.ui.open(`<h2>${met ? 'The comb is glowing' : 'The Fold'}</h2><p class="big">${where}</p>
         <div class="row"><span>Honey today</span><b>${made} of ${this.quota - (this.quota < 70 ? 5 : 0)}</b></div>
         <div class="row"><span>Days in a row you met it</span><b>${save.streak}</b></div>
         <div class="row"><span>Honey you have ever made</span><b>${Math.floor(save.honey)}</b></div>
+        <div class="row"><span>${rank(save.honey).name}${rank(save.honey).left ? `, ${rank(save.honey).left} honey to the next step` : ''}</span><span class="meter"><i style="width:${rank(save.honey).next * 100}%"></i></span></div>
+        <div class="row"><span>Bees who know you</span><b>${this.bees.filter((b) => b.met).length}</b></div>
         <div class="row"><span>True things found</span><b>${save.laws.length} of ${LAWS.length}</b></div>
         <p style="margin-top:16px">${pick(met ? DAY_END.met : DAY_END.missed)}</p>
         <div class="btns"><button class="go" data-x data-k="Enter KeyE Space"><kbd>Enter</kbd>Wake up on day ${day + 1}</button></div>`, (r) => { r.querySelector<HTMLButtonElement>('[data-x]')!.onclick = () => this.wake(); });
-    }, 2600);
+    };
   }
   private wake(): void {
-    this.paused = false; this.ui.close(); this.flowers.refill();
+    this.paused = false; this.ui.close(); this.flowers.refill(); this.sleepOn();
     for (const b of this.bees) { b.load = 0; b.stun = 0; b.tubeT = 0; if (b.where === 'wild') { b.where = 'hive'; b.pos.set(Math.random() * 16 - 8, Math.random() * 20 - 14, 14 + Math.random() * 24); } b.state = 'leave'; b.followT = 0; }
-    this.startDay();
+    this.time = 0.02;
+    this.orbit('dawn', () => { this.fade = 1; this.startDay(); });
   }
 
   // ---------------------------------------------------------------- frame
   update(dt: number): void {
-    this.real += dt; this.ui.tick(dt);
+    this.real += dt; this.ui.tick(this.paused || this.talkTo || this.mode === 'closer' || this.mode === 'planet' || this.mode === 'night' ? 0 : dt);
     const me = this.me;
+    if (this.mode === 'planet') { // keeps turning behind the end-of-day page
+      const p = this.planet; U.uTime.value += dt; p.update(dt, this.cam);
+      if (!this.paused) { const [text, left] = p.line(save.day); this.ui.cine(text, left); if (p.t > p.length - 1.5) this.ui.skipHint(false); }
+      if (p.cue === 'creak') this.audio.noise(2.4, 70, 190, 0.7, 7); if (p.cue === 'whoosh') this.audio.noise(1.7, 110, 700, 0.6, 1.2);
+      if (p.cue === 'clunk') { this.audio.noise(1.3, 130, 34, 2, 0.7); this.audio.chime('law'); navigator.vibrate?.([90, 40, 30]); }
+      const g = this.pipe.grade.uniforms; g.dread.value = 0; g.inside.value = 1; g.expo.value = 1; (g.fadeCol.value as THREE.Color).set('#ffcf7a'); this.fade = Math.max(0, this.fade - dt * 0.9); g.fade.value = Math.max(p.fade, this.fade);
+      this.input.flush(); this.audio.mood = 'dusk'; this.audio.update(0, 0, false);
+      if (p.done && !this.paused) this.land();
+      return;
+    }
     if (this.paused) { this.input.flush(); return; }
     if (this.mode === 'closer') { // the world waits while you look
       U.uTime.value += dt; this.fade = Math.max(0, this.fade - dt * 1.7); this.closer.update(dt, this.cam);
@@ -549,13 +612,17 @@ export class Game {
       if (this.input.tap && !this.talkTo && me.stun <= 0) this.tapAt(this.input.tap.x, this.input.tap.y);
       if (this.input.glide && !this.talkTo && me.stun <= 0 && this.danceT <= 0) this.glideKey(this.input.glide);
       if (this.input.choose && this.ui.onChoice) this.ui.onChoice(this.input.choose - 1);
+      if (this.input.dismiss) this.ui.dismiss();
       if (this.input.view) { save.settings.pov = !save.settings.pov; persist(); }
       const a = this.act();
       this.ui.action(a?.text ?? null, this.input.touch);
       if (this.input.act && a) a.run();
       if (this.time >= 1 && !save.settings.drift && (this.mode as Mode) !== 'night') this.nightfall();
       if (this.input.note) this.openPanel('note');
-    } else if (this.missed) { me.pos.y += dt * 20; this.time = Math.min(1.05, this.time + dt * 0.02); }
+    } else { // the ground goes out from under the evening
+      this.nightT += dt; if (this.missed) { me.pos.y += dt * 20; this.time = Math.min(1.05, this.time + dt * 0.02); } else me.pos.x += Math.sin(this.nightT) * dt * 2;
+      if (this.nightT > 2.3) { this.fade = 1; this.orbit('dusk', () => { this.ui.hud.hidden = true; this.summary(); this.mode = 'planet'; }); }
+    }
     // the others live whether or not you are watching
     if (this.mode !== 'intro') for (const b of this.bees) b.update(dt, this.world);
     for (const r of this.rounds) {
@@ -576,7 +643,11 @@ export class Game {
     const me = this.me, r = regionAt(me.pos.x, me.pos.z);
     if (r.id !== this.region) { this.region = r.id; if (!save.places.includes(r.id)) { save.places.push(r.id); persist(); this.ui.tutor(`${r.name}: ${REGION_LINES[r.id]}.`, 6); this.audio.chime('soft'); } }
     for (const s of SITES) if (Math.hypot(s.x - me.pos.x, s.z - me.pos.z) < 34 && this.ui.law(s.law)) this.audio.chime('law');
-    if (this.way && Math.hypot(this.way.pos.x - me.pos.x, this.way.pos.z - me.pos.z) < 16) this.way = null;
+    if (this.way) { // a mark stays until you feed there, or until you can see that there is nothing left
+      const p = this.flowers.patches[this.way.patch];
+      if (this.latched?.patch === p.id && this.latched.charge > 0.06) this.way = null;
+      else if (Math.hypot(p.x - me.pos.x, p.z - me.pos.z) < 26 && !p.flowers.some((f) => f.charge > 0.22)) { this.way = null; this.auto = null; this.ui.tutor('Drunk dry. Somebody got here first. It fills back up in a minute or two.', 6); }
+    }
     if (this.input.call) this.buzz();
     this.danceT = 0;
     // first-day nudges, one at a time
@@ -585,11 +656,11 @@ export class Game {
       if (this.time > 0.3 && this.carried < 2) this.once('flower2', 'Bright flowers are full of charge. Dull ones were just visited.', 7);
     }
     if (this.time > 0.8) this.once('late', 'The light is leaning. Be inside a hive before the planet tips.', 8);
-    if (this.time > 0.93) this.once('late2', 'It is tipping. Go. Any hive will take you.', 6);
+    if (this.time > 0.93) this.once('late2', 'It is tipping. Go. Any hive will take you.', 6, true);
     const n = this.rounds.filter((q) => q.alive).reduce((m, q) => Math.min(m, q.pos.distanceTo(me.pos)), 1e9);
     this.dread += ((n < 90 ? smooth(90, 28, n) : 0) - this.dread) * damp(1.6, dt);
-    if (n < 62) this.once('quiet', 'It got very quiet.', 4);
-    if (n < 40) this.once('round', this.tip('Something round. Sprint away with Shift, or press F to buzz for two more corners.', 'Something round. Second finger to sprint away, or Buzz for two more corners.'), 8);
+    if (n < 62) this.once('quiet', 'It got very quiet.', 4, true);
+    if (n < 40) this.once('round', this.tip('Something round. Sprint away with Shift, or press F to buzz for two more corners.', 'Something round. Second finger to sprint away, or Buzz for two more corners.'), 8, true);
   }
   private inHive(dt: number): void {
     const me = this.me; this.dread *= 1 - damp(3, dt);
@@ -618,6 +689,10 @@ export class Game {
       if (f) { r.u.uC.value.copy(col(SPECIES[f.species].pollen)); r.u.uDash.value = 3; r.u.uSag.value = 1.4; r.u.uWid.value = 0.035; }
       r.set(V.copy(me.pos).add(W.set(Math.sin(me.yaw) * 0.9, 0.7, Math.cos(me.yaw) * 0.9)).clone(), f ? new THREE.Vector3(f.x, f.y + 0.3, f.z) : me.pos, a);
     });
+    if (this.way && this.mode === 'wild' && !this.talkTo) { // a tall thread of light over the marked patch
+      const p = this.way.mark.pos, b = this.beam.u, d2 = Math.hypot(p.x - me.pos.x, p.z - me.pos.z);
+      b.uC.value.set(this.way.mark.color); b.uWid.value = 0.5 + d2 * 0.0035; b.uDash.value = 5; this.beam.set(V.set(p.x, p.y - 14, p.z).clone(), W.set(p.x, p.y + 130, p.z).clone(), smooth(14, 40, d2) * 0.8);
+    } else this.beam.mesh.visible = false;
     const r = this.rounds.find((q) => q.alive && q.ring.length >= 3), pts = r?.ring.slice(0, 3);
     this.frame.forEach((l, i) => { if (pts && r) l.set(pts[i], pts[(i + 1) % 3], 0.35 + r.frame * 0.65); else l.mesh.visible = false; });
     this.boltT -= dt; if (this.boltT <= 0) this.bolt.mesh.visible = false; else this.bolt.u.uAl.value = this.boltT * 2;
@@ -646,35 +721,37 @@ export class Game {
         const aim = V.copy(me.pos).addScaledVector(f, 7).add(W.set(0, 0.9, 0));
         this.camLook.lerp(aim, this.mode === 'tube' ? 1 : damp(16, dt));
       }
-      if (this.mode === 'wild' && !save.settings.drift) roll = smooth(0.88, 1, this.time) * 0.22; // the planet starts to lean
-      if (this.mode === 'night') roll = 0.22 + this.fade * 0;
       roll += me.roll * 0.10;
     }
     this.shake = Math.max(0, this.shake - dt * 1.6);
     this.cam.position.copy(this.camPos).add(W.set(Math.sin(this.real * 71), Math.sin(this.real * 83), Math.sin(this.real * 59)).multiplyScalar(this.shake * this.shake * 0.35));
-    this.cam.up.set(0, 1, 0); this.cam.lookAt(this.camLook); if (roll) this.cam.rotateZ(roll);
+    // The lean is a real direction, so the horizon tilts differently depending on where you look.
+    const night = this.mode === 'night', out = this.mode === 'wild' || (night && this.missed), want = night ? 0.24 + 0.85 * smooth(0, 2.3, this.nightT) ** 2 : (this.mode === 'wild' || this.mode === 'hive') && !save.settings.drift ? smooth(0.86, 1, this.time) * (out ? 0.24 : 0.08) : 0;
+    U.uLean.value.set(want * 0.92, want * 0.39);
+    this.cam.up.set(-want * 0.92, 1, -want * 0.39).normalize(); this.cam.lookAt(this.camLook); if (roll) this.cam.rotateZ(roll);
     const base = aspect < 1 ? 74 : 62, fov = (this.mode === 'tube' ? 96 : base + clamp((sp - 20) / 22) * 13);
     if (film) this.cam.fov = this.director.fov * (aspect < 0.8 ? 1.15 : 1); else this.cam.fov += (fov - this.cam.fov) * damp(4, dt); this.cam.aspect = aspect; this.cam.updateProjectionMatrix(); this.cam.updateMatrixWorld();
     this.fade = Math.max(0, this.fade - dt * 1.7);
     const g = this.pipe.grade.uniforms, tr = this.tubeRide;
     g.dread.value = this.mode === 'wild' ? this.dread * 0.7 : 0;
-    g.fade.value = this.mode === 'tube' ? smooth(0.35, 0, tr.t) + smooth(tr.len - 0.4, tr.len, tr.t) : this.mode === 'night' ? clamp((g.fade.value as number) + dt * 0.35, 0, 0.8) : this.fade;
+    g.fade.value = this.mode === 'tube' ? smooth(0.35, 0, tr.t) + smooth(tr.len - 0.4, tr.len, tr.t) : night ? smooth(1.2, 2.2, this.nightT) : this.fade;
     (g.fadeCol.value as THREE.Color).set(this.mode === 'night' ? '#2a1409' : '#ffcf7a');
     g.expo.value = 1 + (this.boltT > 0 ? this.boltT * 1.5 : 0); g.inside.value = this.mode === 'hive' ? 1 : 0;
   }
   private hud(): void {
     document.body.classList.toggle('film', !!this.talkTo); if (this.talkTo) this.ui.hideTutor();
     const me = this.me, wild = this.mode === 'wild', hive = this.mode === 'hive', live = wild || hive;
+    this.ui.rank(save.honey);
     this.ui.gauges({ honey: this.honey, quota: this.quota, time: this.time, drift: save.settings.drift, load: me.load, cap: this.cap, belly: me.belly });
     this.ui.call(wild && this.input.touch && this.dread > 0.12); this.ui.stick(this.input.stick && live ? this.input.stick : null); this.ui.cross(this.input.locked && live);
     const here = this.bees.filter((b) => b.tubeT <= 0 && live && b.where === (hive ? 'hive' : 'wild') && (!hive || b.hive === me.hive) && b.pos.distanceTo(me.pos) < (b.sayT > 0 ? 34 : 13) && b !== this.talkTo).sort((a, b) => a.pos.distanceTo(me.pos) - b.pos.distanceTo(me.pos)).slice(0, 5);
-    this.ui.labels(this.talkTo ? [] : here.map((b) => ({ pos: new THREE.Vector3(b.pos.x, b.pos.y + 1.5 * b.look.shape[1], b.pos.z), name: b.name, say: b.sayT > 0 ? b.say : '' })), this.cam);
+    this.ui.labels(this.talkTo ? [] : here.map((b) => ({ pos: new THREE.Vector3(b.pos.x, b.pos.y + 1.5 * b.look.shape[1], b.pos.z), name: b.met ? b.name : 'someone new', bond: b.met ? pips(b.bond) : '', say: b.sayT > 0 ? b.say : '', left: b.sayT / b.sayMax })), this.cam);
     const m: Mark[] = [];
     if (wild) {
       const near = (h: Hive) => h.mouths.reduce((a, b) => (a.pos.distanceTo(me.pos) < b.pos.distanceTo(me.pos) ? a : b)).pos;
       m.push({ key: 'home', pos: near(this.hives[0]), label: this.key('home', 'H'), color: '#ffb52b' });
       this.hives.slice(1).forEach((h) => { if (save.places.includes(h.def.id) && h.center.distanceTo(me.pos) < 520) m.push({ key: h.def.id, pos: near(h), label: h.def.name, color: h.def.honey }); });
-      if (this.way) m.push({ ...this.way, label: this.key(this.way.label, 'T') });
+      if (this.way) m.push({ ...this.way.mark, label: this.key(this.way.mark.label, 'T') });
     } else if (hive && !this.talkTo) {
       if (this.carried > 0 || this.raw > 0) { if (me.pos.distanceTo(STATION.basin) > 9) m.push({ key: 'basin', pos: V.copy(HONEY).add(W.set(0, 3.5, 0)).clone(), label: this.key('open cell', 'G'), color: '#fff0d2', far: false }); }
       else { m.push({ key: 'exit', pos: STATION.exits[0].clone().setY(-13), label: this.key('out', 'H'), color: '#fff0d2', far: false }); if (me.hive === 0 && this.seen.size) m.push({ key: 'floor', pos: STATION.floor.clone().setY(-15), label: this.key('dance floor', 'T'), color: '#ff6a5a', far: false }); }
@@ -682,6 +759,7 @@ export class Game {
     this.ui.pointers(m, this.cam, me.pos);
   }
   render(): void {
+    if (this.mode === 'planet') { this.pipe.render(this.planet.scene, this.cam, this.cam.position, false); return; }
     if (this.mode === 'closer') { this.pipe.render(this.closer.scene, this.cam, this.cam.position, false); return; }
     const me = this.me, r = this.beesR, wild = this.mode !== 'hive' && this.mode !== 'tube' && !(this.mode === 'night' && !this.missed);
     if (wild) setHour(this.time); else { const h = HIVES[this.mode === 'tube' ? this.tubeRide.hive : me.hive]; setHiveLight(h.honey, h.wax); }
@@ -715,7 +793,7 @@ export class Game {
   /** Compile everything before the title fades in, so nothing hitches in flight. */
   async warm(): Promise<void> {
     const r = this.pipe.renderer;
-    for (const s of [this.closer.scene, this.wild, this.inside.scene, this.tube.scene]) { s.add(this.beesR.group, this.pollen.mesh); try { await r.compileAsync(s, this.cam); } catch { /* compile on first use instead */ } }
+    for (const s of [this.planet.scene, this.closer.scene, this.wild, this.inside.scene, this.tube.scene]) { s.add(this.beesR.group, this.pollen.mesh); try { await r.compileAsync(s, this.cam); } catch { /* compile on first use instead */ } }
     this.pollen.mesh.visible = true;
   }
 }

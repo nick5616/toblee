@@ -43,7 +43,7 @@ function ring(count: number, radius: number, width: number, tall: number, seed: 
       float prof=y<.1?.8:y<.5?.62:y<.8?mix(.42,1.55,head):mix(.26,1.25,head);
       vec3 p=vec3(xz.x,h,xz.y);
       float gust=n2(xz*.03+vec2(uTime*.55,uTime*.24)), fl=sin(uTime*2.1+xz.x*.35+xz.y*.27+aOff.w*3.);
-      vec2 bend=vec2(.75,.33)*(gust*1.25-.25)+vec2(fl*.09)+side.yx*(aOff.z-.5)*.35;
+      vec2 bend=vec2(.75,.33)*(gust*1.25-.25)+vec2(fl*.09)+side.yx*(aOff.z-.5)*.35+uLean*1.5;
       vec2 off=xz-uPlayer.xz; float k=exp(-dot(off,off)/(uPlayer.w*uPlayer.w))*smoothstep(9.,2.,uPlayer.y-h);
       bend+=normalize(off+1e-3)*k*1.3;
       off=xz-uRound.xz; float k2=exp(-dot(off,off)/(uRound.w*uRound.w*1.8))*smoothstep(26.,8.,uRound.y-h);

@@ -4,6 +4,8 @@ import { clamp } from '../core/math';
 import { persist, save, wipe } from '../core/save';
 import { HIVES, SPECIES } from '../world/places';
 import { LAWS } from './lore';
+import type { Bee } from '../bees/brain';
+import { pips, rank, RANKS, thought, tier } from './bonds';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -15,7 +17,7 @@ export interface Mark { key: string; pos: THREE.Vector3; label: string; color: s
 export class UI {
   readonly hud = $('hud'); readonly panel = $('panel'); readonly talk = $('talk');
   private marks = new Map<string, HTMLElement>(); private labs: HTMLElement[] = [];
-  private tut = $('tutor'); private tutTimer = 0; private lawQ: string[] = []; private lawT = 0; private last: Record<string, string> = {};
+  private tut = $('tutor'); private tutTimer = 0; private lawQ: string[] = []; private lawT = 0; private lawMax = 1; private tutMax = 1; private tutTip = false; private tipQ: string[] = []; private last: Record<string, string> = {};
   onChoice: ((i: number) => void) | null = null;
   constructor() {
     // a clicked button must not keep focus, or Space would press it again
@@ -37,6 +39,7 @@ export class UI {
   }
   private set(el: HTMLElement, key: string, v: string, f: () => void): void { if (this.last[key] !== v) { this.last[key] = v; void el; f(); } }
 
+  rank(honey: number): void { const r = rank(honey); this.set($('rank'), 'rank', `${r.n}|${r.next.toFixed(2)}`, () => { $('rank').firstElementChild!.textContent = r.name; ($('rank').lastElementChild!.firstElementChild as HTMLElement).style.transform = `scaleX(${r.next})`; }); }
   gauges(o: { honey: number; quota: number; time: number; drift: boolean; load: number[]; cap: number; belly: number }): void {
     const h = Math.floor(o.honey), full = clamp(o.honey / o.quota);
     this.set($('qnum'), 'q', `${h}/${o.quota}/${o.drift}`, () => { $('qnum').textContent = String(h); $('qlab').textContent = o.drift ? 'honey today' : h >= o.quota ? 'quota met' : `of ${o.quota} honey`; $('qfill').setAttribute('y', String(53 - 48 * full)); ($('qfill') as unknown as SVGElement).style.setProperty('y', `${53 - 48 * full}px`); });
@@ -54,8 +57,17 @@ export class UI {
     this.set($('bact'), 'a', `${text}${touch}`, () => { const b = $('bact'); b.hidden = !text; b.firstElementChild!.textContent = text ? (touch ? text : `${text}  (E)`) : ''; });
   }
   call(on: boolean): void { this.set($('bcall'), 'c', String(on), () => { $('bcall').hidden = !on; }); }
-  tutor(text: string, secs = 6): void { this.tut.textContent = text; this.tut.classList.add('on'); this.tutTimer = secs; }
-  hideTutor(): void { this.tutTimer = 0; this.tut.classList.remove('on'); }
+  /** News, shown right away. A tip it interrupts comes back afterwards if you had not had time to read it. */
+  tutor(text: string, secs = 6): void {
+    if (this.tutTip && this.tutTimer > this.tutMax * 0.4) this.tipQ.unshift(this.tut.firstElementChild!.textContent ?? '');
+    this.tutTip = false; this.show(text, secs);
+  }
+  /** Advice, which waits its turn. */
+  tip(text: string): void { if (this.tutTimer > 0) { if (this.tipQ.length < 3) this.tipQ.push(text); } else { this.tutTip = true; this.show(text, 6); } }
+  private show(text: string, secs: number): void { this.tut.firstElementChild!.textContent = text; this.tut.classList.add('on'); this.tutTimer = this.tutMax = Math.max(secs * 1.45, 3 + text.length / 13); }
+  hideTutor(): void { this.tutTimer = 0; this.tipQ = []; this.tut.classList.remove('on'); }
+  /** Done with this card. */
+  dismiss(): void { if (this.lawT > 0.3) this.lawT = 0.3; else if (this.tutTimer > 0.2) this.tutTimer = 0.2; }
   law(id: string): boolean { if (save.laws.includes(id)) return false; save.laws.push(id); persist(); this.lawQ.push(id); return true; }
   fan(on: boolean, v = 0, lo = 0, hi = 1, text = ''): void {
     $('fan').classList.toggle('on', on);
@@ -75,12 +87,18 @@ export class UI {
     (e.firstElementChild as HTMLElement).style.transform = `translate(${dx * k}px, ${dy * k}px)`;
   }
   cross(on: boolean): void { $('cross').classList.toggle('on', on); }
-  cine(text: string): void { const c = $('cine'); c.classList.toggle('on', !!text); if (text) c.textContent = text; }
+  /** Big centred line. left is how much reading time remains, 1 to 0. */
+  cine(text: string, left = 0): void { const c = $('cine'); c.classList.toggle('on', !!text); if (!text) return; this.set(c, 'cine', text, () => { c.firstElementChild!.firstElementChild!.textContent = text; }); this.bar(c, left); }
+  skipHint(on: boolean): void { $('skip').hidden = !on; }
+  /** Every timed message carries the same yellow line, running down to nothing. */
+  bar(el: Element, left: number): void { const b = el.querySelector<HTMLElement>('.bar'); if (b) b.style.transform = `scaleX(${clamp(left).toFixed(4)})`; }
 
-  say(who: string, text: string, opts: string[], cb: (i: number) => void): void {
-    this.talk.hidden = false;
-    this.talk.querySelector('b')!.textContent = who; this.talk.querySelector('p')!.textContent = text;
-    const d = this.talk.querySelector('div')!; d.textContent = '';
+  say(who: string, text: string, opts: string[], cb: (i: number) => void, about?: Bee): void {
+    const f = $('feels'); f.hidden = !about;
+    if (about) f.innerHTML = `${pips(about.bond)}<b>${esc(tier(about.bond).name[0].toUpperCase() + tier(about.bond).name.slice(1))}</b><q>${esc(thought(about))}</q>`;
+    this.talk.hidden = false; this.talk.classList.toggle('timed', !opts.length);
+    this.talk.querySelector(':scope > b')!.textContent = who; this.talk.querySelector('p')!.textContent = text;
+    const d = $('opts'); d.textContent = '';
     this.onChoice = (i) => { if (i < opts.length) cb(i); };
     opts.forEach((o, i) => { const b = document.createElement('button'), k = document.createElement('kbd'); k.textContent = String(i + 1); b.append(k, o); b.onclick = (e) => { e.stopPropagation(); this.onChoice?.(i); }; d.append(b); });
   }
@@ -91,55 +109,68 @@ export class UI {
     const v = this.proj.copy(p).project(cam);
     return { x: (v.x * 0.5 + 0.5) * innerWidth, y: (-v.y * 0.5 + 0.5) * innerHeight, behind: v.z > 1 };
   }
-  labels(list: { pos: THREE.Vector3; name: string; say: string }[], cam: THREE.Camera): void {
+  labels(list: { pos: THREE.Vector3; name: string; bond: string; say: string; left: number }[], cam: THREE.Camera): void {
     this.labs.forEach((el, i) => {
       const l = list[i];
       const s = l && this.toScreen(l.pos, cam);
       if (!l || !s || s.behind || s.x < -60 || s.x > innerWidth + 60) { el.hidden = true; return; }
       el.hidden = false;
-      this.set(el, `l${i}`, `${l.name}|${l.say}`, () => { el.innerHTML = `${l.say ? `<p>${esc(l.say)}</p>` : ''}${esc(l.name)}`; });
+      this.set(el, `l${i}`, `${l.name}|${l.bond}|${l.say}`, () => { el.innerHTML = `${l.say ? `<p>${esc(l.say)}<i class="bar"></i></p>` : ''}<b>${esc(l.name)}</b>${l.bond}`; });
       el.style.transform = `translate(${s.x.toFixed(1)}px, ${s.y.toFixed(1)}px) translate(-50%, -100%)`;
+      if (l.say) this.bar(el, l.left);
     });
   }
   /** Pointers to places, pinned to the screen edge when off screen. */
   pointers(list: Mark[], cam: THREE.Camera, from: THREE.Vector3): void {
-    const seen = new Set<string>();
+    const seen = new Set<string>(), taken: [number, number][] = [];
     for (const m of list) {
       seen.add(m.key);
       let el = this.marks.get(m.key);
-      if (!el) { el = document.createElement('div'); el.className = 'mark'; el.innerHTML = '<i></i><span></span>'; el.style.setProperty('--c', m.color); $('labels').append(el); this.marks.set(m.key, el); }
+      if (!el) { el = document.createElement('div'); el.className = 'mark'; el.innerHTML = '<i></i><span></span>'; $('labels').append(el); this.marks.set(m.key, el); }
+      this.set(el, `c${m.key}`, m.color, () => el!.style.setProperty('--c', m.color));
       const s = this.toScreen(m.pos, cam), mx = 56, top = 92, bot = innerHeight - 150;
       let { x, y } = s;
       const cx = innerWidth / 2, cy = innerHeight / 2;
       if (s.behind) { x = cx - (x - cx) * 20; y = innerHeight; }
       const off = s.behind || x < mx || x > innerWidth - mx || y < top || y > bot;
       if (off) { const dx = x - cx, dy = y - cy, k = Math.min(Math.abs((cx - mx) / (dx || 1e-3)), Math.abs(((dy > 0 ? bot : top) - cy) / (dy || 1e-3))); x = cx + dx * Math.min(1, k); y = cy + dy * Math.min(1, k); }
+      for (const o of taken) if (Math.abs(o[0] - x) < 74 && Math.abs(o[1] - y) < 34) y += y > cy ? -36 : 36; // never on top of each other
+      taken.push([x, y]);
       const d = Math.round(m.pos.distanceTo(from));
       this.set(el, `m${m.key}`, `${m.label}${m.far === false ? '' : d}`, () => { el!.lastElementChild!.textContent = m.far === false ? m.label : `${m.label} ${d}`; });
       el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
     }
-    for (const [k, el] of this.marks) if (!seen.has(k)) { el.remove(); this.marks.delete(k); delete this.last[`m${k}`]; }
+    for (const [k, el] of this.marks) if (!seen.has(k)) { el.remove(); this.marks.delete(k); delete this.last[`m${k}`]; delete this.last[`c${k}`]; }
   }
+  /** dt is 0 while the messages are covered up, so nothing runs out unread. */
   tick(dt: number): void {
-    if (this.tutTimer > 0 && (this.tutTimer -= dt) <= 0) this.tut.classList.remove('on');
+    if (dt <= 0) return;
+    if (this.tutTimer > 0) {
+      this.bar(this.tut, (this.tutTimer -= dt) / this.tutMax);
+      if (this.tutTimer <= 0) this.tut.classList.remove('on');
+    } else if ((this.tutTimer -= dt) < -0.6 && this.tipQ.length) { this.tutTip = true; this.show(this.tipQ.shift()!, 6); }
     this.lawT -= dt;
     const card = $('law');
+    this.bar(card, (this.lawT - 0.3) / this.lawMax);
     if (this.lawT <= 0) {
       card.classList.remove('on');
       if (this.lawT < -1.5 && this.lawQ.length && this.talk.hidden) {
         const id = this.lawQ.shift(), l = LAWS.find((q) => q.id === id)!;
         card.querySelector('b')!.textContent = l.title; card.querySelector('p')!.textContent = l.text;
-        card.classList.add('on'); this.lawT = 6.5 + l.text.length / 45;
+        card.classList.add('on'); this.lawMax = 6 + l.text.length / 16; this.lawT = this.lawMax + 0.3;
       }
     }
   }
 
   open(html: string, wire: (root: HTMLElement) => void): void { $('sheet').innerHTML = html; $('sheet').scrollTop = 0; this.panel.hidden = false; wire($('sheet')); }
   close(): void { this.panel.hidden = true; }
-  notebook(done: () => void): void {
+  notebook(done: () => void, bees: Bee[]): void {
+    const r = rank(save.honey), known = bees.filter((b) => b.met).sort((a, b) => b.trust - a.trust);
     const laws = LAWS.map((l) => save.laws.includes(l.id) ? `<div class="law"><b>${l.title}</b><p>${l.text}</p></div>` : '').join('');
     const left = LAWS.length - save.laws.length;
     this.open(`<h2>${esc(save.name)}'s notebook</h2><p class="big">Day ${save.day}. ${Math.floor(save.honey)} honey made${save.popped ? `, ${save.popped} Round${save.popped > 1 ? 's' : ''} framed` : ''}.</p>
+      <div class="row"><span><b>${r.name}</b><br>${r.left ? `${r.left} honey to ${RANKS[r.n + 1][0]}. Each step up is one more pocket.` : 'There is nothing above this. There is only up.'}</span><span class="meter"><i style="width:${r.next * 100}%"></i></span></div>
+      <h3>Bees who know you</h3>${known.map((b) => `<div class="pal"><b>${esc(b.name)}</b> <span>of ${HIVES[b.hive].name}</span>${pips(b.bond)}<p><b>${esc(tier(b.bond).name[0].toUpperCase() + tier(b.bond).name.slice(1))}.</b> ${esc(thought(b))}</p></div>`).join('') || '<p>Nobody yet. Fly up to someone and say hi.</p>'}<p>${known.length} of ${bees.length} on this face have met you.</p>
       <h3>Other hives</h3>${HIVES.slice(1).map((h) => { const f = save.friends[h.id] ?? 0, met = save.places.includes(h.id); return `<div class="row"><span><b>${met ? h.name : 'A hive you have not met'}</b><br>${met ? `${h.line} They love ${SPECIES[h.likes].name}. ${f >= 30 ? `${h.perk}: ${h.perkText}` : ''}` : 'Somewhere past the hills.'}</span><span class="meter"><i style="width:${clamp(f / 30) * 100}%"></i></span></div>`; }).join('')}
       <h3>Things that are true here</h3>${laws || '<p>Nothing yet. Go bump into something.</p>'}${left ? `<p style="margin-top:12px">${left} more to find.</p>` : ''}
       <div class="btns"><button class="go" data-x data-k="Enter Tab KeyN Escape KeyP Space KeyE"><kbd>Enter</kbd>Back to flying</button></div>`, (r) => { r.querySelector<HTMLButtonElement>('[data-x]')!.onclick = done; });
