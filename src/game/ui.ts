@@ -9,7 +9,6 @@ import { pips, rank, RANKS, thought, tier } from './bonds';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const TRI = '<svg viewBox="0 0 64 56" aria-hidden="true"><path d="M32 5 60 52H4z"/><path d="M19 32h26M12 45h40"/></svg>';
 export const STRIPES = ['#3a1c0c', '#5a1838', '#123f4a', '#4b2a82', '#6a2a08', '#1d1d2b'];
 
 export interface Mark { key: string; pos: THREE.Vector3; label: string; color: string; far?: boolean }
@@ -33,9 +32,8 @@ export class UI {
       if (!b) return;
       e.preventDefault(); e.stopImmediatePropagation(); b.click();
     }, true);
-    const word = (w: string) => w.replace(/o/gi, TRI);
     // Two names, one game. The title tips from one to the other, the way everything here turns.
-    const side = (...l: string[]) => `<span class="side" aria-hidden="true">${l.map((w) => `<span>${word(w)}</span>`).join('')}</span>`, h = document.querySelector('#title h1')!;
+    const side = (...l: string[]) => `<span class="side" aria-hidden="true">${l.map((w) => `<span>${w}</span>`).join('')}</span>`, h = document.querySelector('#title h1')!;
     h.innerHTML = side('Bee 2:', 'Electric', 'Buzzaloo') + side('Toblee', 'or Not', 'Toblee');
     const flip = setInterval(() => { if ($('title').hidden) clearInterval(flip); else h.classList.toggle('tipped'); }, 6500);
     for (let i = 0; i < 6; i++) { const d = document.createElement('div'); d.className = 'lab'; d.hidden = true; $('labels').append(d); this.labs.push(d); }
