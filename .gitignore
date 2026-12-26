@@ -1,0 +1,6 @@
+node_modules
+dist
+dist-single
+.netlify
+.DS_Store
+_to_delete
