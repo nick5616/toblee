@@ -19,6 +19,8 @@ export class Input {
   act = false; actHeld = false; call = false; view = false; note = false; choose = 0;
   /** Glide keys: G flower or basin, H home or out, T marked spot or dance floor, Q queen, R whatever you face. */
   glide = '';
+  /** X: look closer. */
+  closer = false;
   /** Arrow keys were used to look this frame. */
   keyLook = false; keyPitch = false;
   onUnlock: (() => void) | null = null;
@@ -41,6 +43,7 @@ export class Input {
       if (e.code === 'KeyE' || e.code === 'Enter') { this.act = true; }
       if (e.code === 'KeyF') this.call = true;
       if (e.code === 'KeyV') this.view = true;
+      if (e.code === 'KeyX') this.closer = true;
       if (e.code === 'Tab' || e.code === 'KeyN') { this.note = true; e.preventDefault(); }
       if (/^(Digit|Numpad)[1-4]$/.test(e.code)) this.choose = Number(e.code.slice(-1));
       if (/^Key[GHTQR]$/.test(e.code) && !e.ctrlKey && !e.metaKey) this.glide = e.code[3];
@@ -136,5 +139,5 @@ export class Input {
     }
   }
   /** Clear one-frame signals. */
-  flush(): void { this.dx = this.dy = 0; this.tap = null; this.act = this.call = this.view = this.note = false; this.choose = 0; this.glide = ''; }
+  flush(): void { this.dx = this.dy = 0; this.tap = null; this.act = this.call = this.view = this.note = false; this.choose = 0; this.glide = ''; this.closer = false; }
 }

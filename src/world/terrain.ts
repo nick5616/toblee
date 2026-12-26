@@ -22,7 +22,7 @@ function rawHeight(x: number, z: number): number {
   const lake = 1 - smooth(LAKE.r * 0.35, LAKE.r * 1.25, Math.hypot(x - LAKE.x, z - LAKE.z));
   h = lerp(h, -34, lake);
   if (lake <= 0) h = Math.max(h, WATER + 2.5);
-  for (const v of HIVES) h = lerp(h, v.id === 'equila' ? 2 : 4, 1 - smooth(30, 120, Math.hypot(x - v.x, z - v.z)));
+  for (const v of HIVES) h = lerp(h, v.id === 'equila' ? 2 : 4, 1 - smooth(92, 175, Math.hypot(x - v.x, z - v.z)));
   for (const v of SITES) h = lerp(h, 3, 1 - smooth(18, 60, Math.hypot(x - v.x, z - v.z)));
   // The planet is a pyramid. These are its edges: a ring of three-sided peaks.
   if (r > 880) {

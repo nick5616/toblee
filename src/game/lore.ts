@@ -5,19 +5,24 @@ import type { HiveDef } from '../world/places';
 
 export interface Law { id: string; title: string; text: string }
 export const LAWS: Law[] = [
-  { id: 'atoms', title: 'Nothing here is round', text: 'Atoms in this place are little pyramids: four corners, four hands to hold. Nothing ever got the idea to be a circle. Water has facets. The sun has three corners. So do you.' },
+  { id: 'atoms', title: 'An inside costs four corners', text: 'Where you come from, nature is stingy with skin, so drops and stars come out round. Here it is stingy with corners. Four is the fewest that can have an inside. So the atoms are pyramids, and so is the sun, more or less, and so are you.' },
   { id: 'upside', title: 'Legs go on top', text: 'Rain falls as small sharp pyramids, so flowers learned to hang face down. You visit them from underneath, holding on with all six legs. Whoever put legs on the bottom was not thinking about flowers.' },
-  { id: 'charge', title: 'Flowers want you back', text: 'Flying strips charge out of the air, so you arrive positive. Flowers are negative. The pollen jumps the gap before you even touch it. (Where you come from, bees and flowers really do this too.)' },
-  { id: 'hinge', title: 'Four sides fall over', text: 'Pin three sticks at the corners and they hold. Pin four and they fold flat. Atoms here meet at loose corners, so a wall with four sides lies down, and one with six lies down faster. Honey only stays up in triangles.' },
-  { id: 'float', title: 'Heavy air', text: 'The queen pumps the hive until the air weighs exactly as much as a Toblee. Then nobody falls and nobody rises. You could sleep anywhere in here. Most of them do.' },
-  { id: 'gap', title: 'The Gap', text: 'Five pyramids around one edge almost close the circle. They miss by 7.36 degrees. Every solid thing here has that sliver running through it, and charge seeps along it. You feel it as direction. She plays it like a harp.' },
-  { id: 'fold', title: 'The Fold', text: 'The planet is a pyramid too. It rests on one face, and at the end of each day it tips onto the next. Anything not holding on slides off the edge of the evening.' },
-  { id: 'round', title: 'The Round', text: 'Charge gathers at corners. A sphere has none, so there is nothing to feel. You do not sense a Round coming. You notice that everything else has gone quiet.' },
-  { id: 'frame', title: 'Three make a frame', text: 'One bee is a point. Two are a line. Three are the smallest thing in the universe that cannot be bent. Put a frame around something smooth and it has to be somewhere, exactly. Then she can hit it.' },
+  { id: 'charge', title: 'Flowers want you back', text: 'Flying strips charge out of the air, so you arrive positive. Flowers are negative. The pollen jumps across before you even touch it. (Where you come from, bees and flowers really do this too.)' },
+  { id: 'hinge', title: 'Three hold, four fold', text: 'Atoms only touch at their corners, so every joint is a hinge. Three in a ring hold still. Four lie down flat. A comb cell with three walls stands up by itself. One with six would need somebody to hold it.' },
+  { id: 'muscle', title: 'Moving is falling over', text: 'The firm parts of you are threes. The soft parts are fours, folding and being caught. A wingbeat is a square you are allowed to have for a moment.' },
+  { id: 'float', title: 'Heavy air', text: 'The shell leaks, because everything here leaks a little. So the queen keeps pumping until the air weighs exactly as much as a Toblee. Then nobody falls and nobody rises, and you could sleep anywhere.' },
+  { id: 'gap', title: 'The Gap', text: 'Five pyramids around one edge almost close the circle. They miss by 7.36 degrees. Every solid thing here has that sliver running through it, and charge settles in it like water in a crack. You feel it as direction.' },
+  { id: 'pinch', title: 'How she makes lightning', text: 'Reach all the way around the Gap, squeeze it shut, and the charge has nowhere left to be. You are too small to get your legs around one. She is the only one here with the reach. That is the whole of what being queen is.' },
+  { id: 'bowl', title: 'The bottom of a flat thing', text: 'The planet is a pyramid too, and down is toward its middle. So the centre of each face is the lowest place on it, and the edges are mountains that stick out past the sky. The air, the lake and everyone you know all rolled in here.' },
+  { id: 'fold', title: 'The Fold', text: 'The planet rests on one face, and at the end of each day it tips onto the next. Anything not holding on slides off the edge of the evening.' },
+  { id: 'round', title: 'The Round', text: 'A ball has to pay for infinitely many corners, and it never has enough, so it comes for yours. Its charge is spread so thin across all of them that there is nothing to feel. You only notice that everything else has gone quiet.' },
+  { id: 'frame', title: 'Three make a frame', text: 'One bee is a point. Two are a line. Three are the smallest thing that cannot be bent. Put a frame around something smooth and it has to be somewhere, exactly. Then she can hit it.' },
   { id: 'square', title: 'Someone built a square once', text: 'It is still lying there. Nobody knows who, or what they thought would happen. The Rights hold a small service here every year.' },
   { id: 'pi', title: 'Where Pi leaks in', text: 'A perfect ring in the grass, and nothing grows inside it. In your universe pi is a number. Here it is an animal, and this is the hole it comes through.' },
+  { id: 'sun', title: 'Too big to bow', text: 'Every flower hangs its head to hide from the rain except this one, which is too heavy and too proud. It meets the weather halfway, face tipped down, and every seed in it has three sides. They all agree about where the sun is.' },
   { id: 'dance', title: 'Walking is talking', text: 'Lean into the angle, waggle for the distance, and everyone watching knows where you have been. A good dance moves more pollen than a good pair of wings.' },
-  { id: 'thread', title: 'What she sees', text: 'Queen Trine says every thing in this world is made of triangles: the honey, the hills, the light on your face. She says she counted. She says she can see the glass, and there is someone round-eyed on the other side of it.' },
+  { id: 'fifth', title: 'The next one up', text: 'One corner is a point. Two make a line. Three hold still. Four have an inside. The queen says there is a fifth, in a direction she cannot point to, and that over there six hundred pyramids fit together perfectly, five to every edge, and nothing leaks at all.' },
+  { id: 'thread', title: 'What she sees', text: 'Queen Trine says everything in this world is made of triangles: the honey, the hills, the light on your face. She says she counted. She says she can see the glass, and there is someone round-eyed on the other side of it.' },
 ];
 
 export const BEE_NAMES = ['Trina', 'Cosina', 'Hypot', 'Delta', 'Apexa', 'Wedge', 'Euclid', 'Tessa', 'Prisma', 'Tangie', 'Sine', 'Acutie', 'Corner', 'Vertie', 'Nacho', 'Pyra', 'Gable', 'Samosa', 'Trill', 'Doric', 'Ramp', 'Peak', 'Tripod', 'Giza', 'Slice', 'Yield', 'Bermuda', 'Tepee', 'Rafter', 'Quill', 'Sierpa', 'Fern', 'Ridge', 'Scoot', 'Tilde', 'Theta', 'Pico', 'Lamina', 'Bevel', 'Zig', 'Zag', 'Cleat', 'Spire', 'Nib', 'Arrow', 'Facet', 'Chevy', 'Pitch', 'Dart', 'Vee'];
@@ -33,12 +38,13 @@ export const QUEEN: Record<string, { hello: string[]; quota: string[]; done: str
     quota: ['{q} drops today, {n}. You have {h}. I am not worried. I am a pyramid, I do not know how.', 'We need {q} from you before the Fold. You are at {h}.', '{h} of {q}. The comb is listening.'],
     done: ['{h} drops. You are done, and it is still light. Go be curious.', 'Enough honey. Go see who lives past the hills. Tell them I was here first.'],
     deep: [
-      'You respond to charge but you cannot make it. I can. That is the whole difference between us, and it took me nine hundred corners of comb to stop being smug about it.',
-      'Do you know why I have one eye? Two eyes tell you how far away a thing is. One eye tells you that it is there. I find that is usually enough.',
-      'I used to think the sky was the outside. Then one evening I looked up and saw it had a surface.',
+      'You feel charge but you cannot make it. I can. It is only a matter of reach. I put four corners around the Gap and squeeze, and what was in it has to go somewhere. Usually it goes somewhere loud.',
       'I count things when I cannot sleep. Just now I counted {t} triangles. Not in the hive, {n}. In everything. Everything you can see from where you are.',
+      'One corner is a point, two a line, three hold still, four have an inside. I think about five. There is a place where six hundred of us close up perfectly and nothing leaks. I can feel which way it is. I cannot turn that way.',
+      'Do you know why I have one eye? Two eyes tell you how far away a thing is. One eye tells you that it is there. I find that is usually enough.',
+      'You are not one thing, {n}. You are a great many small things that found a way of holding on. So is this hive. So, I suspect, is whoever is holding you.',
+      'The Rounds are not wicked. They want to be finished, and there is no such thing. I would be hungry too.',
       'There is someone behind the glass. They think they are being you. Wave with a wing. It is only polite.',
-      'The Rounds are not wicked. They are lost. They come from a place where nothing has an edge, and they roll toward whatever does.',
     ],
   },
   isosce: {

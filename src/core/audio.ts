@@ -17,6 +17,8 @@ export class Audio {
   private next = 0; private beat = 0;
   mood: keyof typeof CHORDS = 'gold';
   on = true;
+  /** Wing volume. A real bee is loud up close; most people do not want that for an hour. */
+  wings = 0.2;
   start(): void {
     if (this.ctx) { void this.ctx.resume(); return; }
     try { this.ctx = new AudioContext(); } catch { return; }
@@ -63,7 +65,7 @@ export class Audio {
     if (!c || c.state !== 'running') return;
     const t = c.currentTime;
     if (this.wing) {
-      this.wing.g.gain.setTargetAtTime((0.035 + 0.055 * clamp(speed, 0, 1.4)) * (1 - dread * 0.55), t, 0.12);
+      this.wing.g.gain.setTargetAtTime((0.035 + 0.055 * clamp(speed, 0, 1.4)) * (1 - dread * 0.55) * this.wings, t, 0.12);
       this.wing.o.forEach((o) => o.frequency.setTargetAtTime(112 + speed * 62, t, 0.15));
       this.wing.f.frequency.setTargetAtTime(330 + speed * 420, t, 0.15);
     }

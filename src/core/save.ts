@@ -4,11 +4,11 @@ export interface Save {
   name: string; day: number; streak: number; honey: number;
   friends: Record<string, number>; laws: string[]; places: string[];
   popped: number; stripe: number; seenIntro: boolean;
-  settings: { quality: string; sound: boolean; invert: boolean; sens: number; drift: boolean; pov: boolean };
+  settings: { quality: string; sound: boolean; invert: boolean; sens: number; drift: boolean; pov: boolean; buzz: boolean };
 }
 const fresh = (): Save => ({
   name: '', day: 1, streak: 0, honey: 0, friends: {}, laws: [], places: [], popped: 0, stripe: 0, seenIntro: false,
-  settings: { quality: 'auto', sound: true, invert: false, sens: 1, drift: false, pov: false },
+  settings: { quality: 'auto', sound: true, invert: false, sens: 1, drift: false, pov: false, buzz: false },
 });
 function load(): Save {
   const f = fresh();

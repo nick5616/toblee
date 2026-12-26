@@ -85,7 +85,8 @@ export class Queen {
     // The body geometry has corners at 90/210/330 degrees; turn it so a face looks forward.
     for (const o of this.body.children) if (o !== eye) o.rotation.y = Math.PI;
 
-    const ends = [[0, 51, -30], [0, -26, -48], [-44, -20, -44], [44, -20, -44]];
+    // one up to the tip, three along the floor (under the combs) to the doorways
+    const ends = [[0, 66, 0], [0, -21, -22], [-52, -20.5, -30], [52, -20.5, -30]];
     TETRA.forEach((v, i) => {
       const u = { p0: { value: new THREE.Vector3() }, p1: { value: new THREE.Vector3() }, p2: { value: new THREE.Vector3() }, p3: { value: new THREE.Vector3() } };
       const n = 46, r = 9, p: number[] = [], idx: number[] = [];
@@ -133,8 +134,9 @@ export class Queen {
     this.eye.uLid.value = lid * (0.82 + 0.18 * this.mood);
     for (const { u, v } of this.tubes) {
       const p = u.p0.value.copy(v).applyMatrix4(b.matrixWorld), o = p.clone().sub(b.position).normalize();
-      u.p1.value.copy(p).addScaledVector(o, 13);
-      u.p2.value.copy(u.p3.value).lerp(p, 0.3).add(new THREE.Vector3(Math.sin(this.t * 0.6 + v.x) * 3, 5, 4));
+      const up = v.y > 0, sway = Math.sin(this.t * 0.6 + v.x) * 1.5;
+      if (up) { u.p1.value.copy(p).addScaledVector(o, 12); u.p2.value.set(sway * 2, 48, 4); }
+      else { u.p1.value.copy(p).add(new THREE.Vector3(o.x * 3, -14 + sway, o.z * 4)); u.p2.value.set(u.p3.value.x * 0.45, -24, lerp(p.z, u.p3.value.z, 0.35)); }
     }
     this.arcT -= dt;
     if (this.arcT <= 0) {

@@ -9,9 +9,9 @@ import * as THREE from 'three';
 import { angleDiff, clamp, damp, pick, smooth, TAU } from '../core/math';
 import type { Flower, Flowers, Patch } from '../world/flowers';
 import { col, HIVES, regionAt, SPECIES } from '../world/places';
-import type { Hive } from '../world/scenery';
+import { pushOut, type Hive } from '../world/scenery';
 import { surfaceAt } from '../world/terrain';
-import { confine, STATION } from '../hive/interior';
+import { combSpot, confine, hivePath, STATION } from '../hive/interior';
 import type { BeeLook } from './model';
 import type { Round } from './round';
 import { CHAT } from '../game/lore';
@@ -25,7 +25,7 @@ export interface World {
   onHoney: (b: Bee, amount: number) => void;
   onSip: (b: Bee, f: Flower) => void;
 }
-const V = new THREE.Vector3(), W = new THREE.Vector3();
+const V = new THREE.Vector3(), W = new THREE.Vector3(), NAV = new THREE.Vector3();
 const CAP = 9;
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 
@@ -43,12 +43,16 @@ export class Bee {
   private think = Math.random(); private timer = 0; private goal = new THREE.Vector3(); private flower: Flower | null = null;
   private pal: Bee | null = null; private danced = 0; private rallyTo: Round | null = null; private slot = 0; private wob = Math.random() * 99;
   best: number | null = null;
+  /** Holding on to a comb: the direction it faces. */
+  cling: THREE.Vector3 | null = null; heading = Math.random() * TAU; private spot: { p: THREE.Vector3; n: THREE.Vector3 } | null = null;
+  /** In a conversation: hold this spot, face this way. */
+  chat: { pos: THREE.Vector3; yaw: number } | null = null; talking = 0; private door = 0;
 
   constructor(readonly id: number, readonly name: string, readonly hive: number) {
     const h = HIVES[hive];
     this.look = { base: col(h.base).offsetHSL((Math.random() - 0.5) * 0.025, 0, (Math.random() - 0.5) * 0.08), stripe: col(h.stripe), shape: h.shape };
     this.timer = Math.random() * 14;
-    this.pos.set((Math.random() - 0.5) * 30, (Math.random() - 0.6) * 24, Math.random() * 70 - 20);
+    this.pos.set((Math.random() - 0.5) * 16, -14 + Math.random() * 22, 14 + Math.random() * 24);
   }
   speak(s: string, t = 4): void { this.say = s; this.sayT = t; }
   remember(p: number, est: number, clock: number, from: string): void {
@@ -93,11 +97,12 @@ export class Bee {
     const day = w.time, late = smooth(0.74, 0.9, day), t = this.trait;
     if (this.where === 'hive') {
       if (this.load > 0) { this.state = 'deposit'; return; }
-      if (late > 0.3) { this.state = 'nap'; this.timer = 20; this.goal.set(this.pos.x * 0.8, clamp(this.pos.y + 3, -14, 14), clamp(this.pos.z, -10, 40)); return; }
+      if (late > 0.3) { if (this.state !== 'nap') this.spot = combSpot(); this.state = 'nap'; this.timer = 20; return; }
       const dancer = w.bees.find((b) => b !== this && b.where === 'hive' && b.hive === this.hive && b.state === 'dance');
       if (dancer && !['watch', 'dance'].includes(this.state) && t.social + t.curious > 0.7) { this.state = 'watch'; this.pal = dancer; this.timer = 5; return; }
       if (['dance', 'fan', 'deposit', 'leave', 'nap', 'watch'].includes(this.state) && this.timer > 0) return;
       if (this.state === 'watch') { this.state = 'leave'; this.timer = 12; return; }
+      if (Math.random() < 0.3) { this.state = 'nap'; this.spot = combSpot(); this.timer = 9 + Math.random() * 8; return; } // a look round the cells
       if (t.care > 0.8 && Math.random() < 0.25) { this.state = 'fan'; this.timer = 6; return; }
       this.state = 'leave'; this.timer = 12;
       return;
@@ -140,21 +145,33 @@ export class Bee {
     } else { this.state = 'forage'; this.goal.set(p.x, surfaceAt(p.x, p.z) + 11, p.z); this.flower = null; }
   }
 
-  private seek(to: THREE.Vector3, speed: number, dt: number, arrive = 4): number {
+  private seek(goal: THREE.Vector3, speed: number, dt: number, arrive = 4): number {
+    const real = goal.distanceTo(this.pos), to = this.where === 'hive' ? hivePath(this.pos, goal, NAV) : goal;
     V.subVectors(to, this.pos);
     const d = V.length();
     V.multiplyScalar((speed * clamp(d / arrive, 0.05, 1)) / Math.max(d, 0.01));
     this.vel.lerp(V, damp(this.where === 'hive' ? 1.6 : 2.6, dt));
-    return d;
+    return real;
   }
   update(dt: number, w: World): void {
     this.think -= dt; this.timer -= dt; this.sayT -= dt; this.followT -= dt; this.wob += dt;
     let grip = 0;
+    this.talking = Math.max(0, this.talking - dt);
+    if (this.chat) { // face to face: hold still, mostly
+      this.cling = null; this.stun = 0; this.think = 1; this.timer = Math.max(this.timer, 2);
+      this.pos.lerp(V.copy(this.chat.pos).setY(this.chat.pos.y + Math.sin(this.wob * 1.7) * 0.12), damp(4, dt)); this.vel.set(0, 0, 0);
+      this.yaw += angleDiff(this.yaw, this.chat.yaw) * damp(7, dt);
+      const k = Math.min(1, this.talking * 3);
+      this.pitch += (Math.sin(this.wob * 11) * 0.11 * k - this.pitch) * damp(14, dt); this.roll += (Math.sin(this.wob * 2.1) * 0.10 + Math.sin(this.wob * 6.3) * 0.09 * k - this.roll) * damp(9, dt);
+      this.grip += (0 - this.grip) * damp(6, dt);
+      return;
+    }
+    if (this.state !== 'nap') this.cling = null;
     if (this.tubeT > 0) { // in the pipes
       this.tubeT -= dt;
       if (this.tubeT <= 0) {
-        const h = w.hives[this.hive], m = Math.floor(Math.random() * 3);
-        if (this.where === 'wild') { this.where = 'hive'; this.pos.copy(STATION.exits[m % 2]); this.vel.set(0, 2, -14); this.state = this.load > 0 ? 'deposit' : 'nap'; this.timer = 8; }
+        const h = w.hives[this.hive], m = this.door;
+        if (this.where === 'wild') { this.where = 'hive'; this.pos.copy(STATION.exits[m]).multiplyScalar(0.9).setY(STATION.exits[m].y); this.vel.copy(STATION.exits[m]).setY(0).normalize().multiplyScalar(-12).setY(1); this.state = this.load > 0 ? 'deposit' : 'nap'; this.spot = combSpot(); this.timer = 8; }
         else { this.where = 'wild'; this.pos.copy(h.mouths[m].pos); this.vel.copy(h.mouths[m].dir).multiplyScalar(20); this.state = 'forage'; this.timer = 0; }
         this.think = 0;
       }
@@ -178,7 +195,8 @@ export class Bee {
     if (grip < 0.5) { this.vel.y += Math.sin(this.wob * 3.1 + this.phase * 20) * dt * 5; this.vel.x += Math.cos(this.wob * 2.3 + this.phase * 9) * dt * 4; }
     this.pos.addScaledVector(this.vel, dt);
     if (this.where === 'wild') {
-      const g = Math.max(surfaceAt(this.pos.x, this.pos.z), surfaceAt(this.pos.x + this.vel.x * 0.7, this.pos.z + this.vel.z * 0.7)) + 4.5;
+      const g = Math.max(surfaceAt(this.pos.x, this.pos.z), surfaceAt(this.pos.x + this.vel.x * 0.7, this.pos.z + this.vel.z * 0.7)) + (this.state === 'sip' ? 1.3 : 4.5); // short flowers mean flying low
+      for (const h of w.hives) if (Math.hypot(h.def.x - this.pos.x, h.def.z - this.pos.z) < 125) pushOut(h, this.pos, 2.5);
       if (this.pos.y < g) { this.vel.y += (g - this.pos.y) * 5 * dt; this.pos.y += (g - this.pos.y) * damp(3, dt); }
     } else confine(this.pos, this.vel);
     if (sp > 0.8) {
@@ -213,7 +231,7 @@ export class Bee {
         const h = w.hives[this.hive], m = h.mouths.reduce((a, b) => (a.pos.distanceTo(this.pos) < b.pos.distanceTo(this.pos) ? a : b));
         const far = Math.hypot(m.pos.x - this.pos.x, m.pos.z - this.pos.z);
         const d = this.seek(V.copy(m.pos).setY(m.pos.y + Math.min(10, far * 0.08)).clone(), SP * 1.1, dt, 3);
-        if (d < 5) this.tubeT = 1.4 + Math.random();
+        if (d < 5) { this.tubeT = 1.4 + Math.random(); this.door = h.mouths.indexOf(m); }
         return 0;
       }
       case 'flee': {
@@ -236,8 +254,8 @@ export class Bee {
       case 'chat': { const b = this.pal; if (b) { this.seek(W.subVectors(this.pos, b.pos).setLength(3.2).add(b.pos).clone(), SP, dt); this.yaw += angleDiff(this.yaw, Math.atan2(b.pos.x - this.pos.x, b.pos.z - this.pos.z)) * damp(6, dt); } return 0; }
       case 'play': { const b = this.pal; if (b) { const a = w.clock * 3.4 + this.id; this.seek(new THREE.Vector3(b.pos.x + Math.cos(a) * 5, b.pos.y + Math.sin(a * 0.7) * 3, b.pos.z + Math.sin(a) * 5), SP * 1.6, dt, 2); } return 0; }
       case 'deposit': {
-        const a = this.phase * TAU, d = this.seek(new THREE.Vector3(STATION.basin.x + Math.cos(a) * 5, STATION.basin.y + 1 + this.phase * 2, STATION.basin.z + Math.sin(a) * 5), 12, dt);
-        if (d < 3) {
+        const a = this.phase * TAU, d = this.seek(new THREE.Vector3(STATION.basin.x + 1 + this.phase * 3, STATION.basin.y + Math.cos(a) * 3.6, STATION.basin.z + Math.sin(a) * 4.5), 12, dt);
+        if (d < 3.4) {
           this.load -= dt * 6;
           if (this.load <= 0) {
             this.load = 0; w.onHoney(this, 1);
@@ -250,7 +268,7 @@ export class Bee {
         }
         return 0;
       }
-      case 'fan': this.seek(new THREE.Vector3(STATION.basin.x + Math.cos(this.phase * TAU) * 7, STATION.basin.y + 2.5, STATION.basin.z + Math.sin(this.phase * TAU) * 7), 9, dt); this.yaw += angleDiff(this.yaw, Math.atan2(STATION.basin.x - this.pos.x, STATION.basin.z - this.pos.z)) * damp(5, dt); return 0;
+      case 'fan': this.seek(new THREE.Vector3(STATION.basin.x + 1, STATION.basin.y + Math.cos(this.phase * TAU) * 5.5, STATION.basin.z + Math.sin(this.phase * TAU) * 6.5), 9, dt); this.yaw += angleDiff(this.yaw, -Math.PI / 2) * damp(5, dt); return 0;
       case 'dance': { // waggle along the bearing, loop back, three-sided
         const p = this.best !== null ? w.flowers.patches[this.best] : null, h = w.hives[this.hive].center;
         const dir = p ? Math.atan2(p.x - h.x, p.z - h.z) : 0, q = (w.clock * 0.55) % 1, tri = [0, TAU / 3, (2 * TAU) / 3, 0], k = Math.floor(q * 3), f = q * 3 - k;
@@ -260,9 +278,13 @@ export class Bee {
         for (const b of w.bees) if (b.state === 'watch' && b.pal === this && p) b.remember(p.id, this.mem.get(p.id)?.est ?? 0.7, w.clock, this.name);
         return 0;
       }
-      case 'watch': { const a = this.phase * TAU; this.seek(new THREE.Vector3(STATION.floor.x + Math.cos(a) * 8.5, STATION.floor.y + 2 + this.phase * 2, STATION.floor.z + Math.sin(a) * 8.5), 10, dt); this.yaw += angleDiff(this.yaw, Math.atan2(STATION.floor.x - this.pos.x, STATION.floor.z - this.pos.z)) * damp(5, dt); return 0; }
-      case 'nap': this.seek(this.goal, 2.5, dt); return 0;
-      case 'leave': { const e = STATION.exits[this.id % 2]; if (this.seek(V.copy(e).clone(), 15, dt, 2) < 3.5) this.tubeT = 1.2 + Math.random(); return 0; }
+      case 'watch': { const a = this.phase * TAU; this.seek(new THREE.Vector3(STATION.floor.x + Math.cos(a) * 8.5, STATION.floor.y + 1.5 + this.phase * 3, STATION.floor.z + Math.sin(a) * 8.5), 10, dt); this.yaw += angleDiff(this.yaw, Math.atan2(STATION.floor.x - this.pos.x, STATION.floor.z - this.pos.z)) * damp(5, dt); return 0; }
+      case 'nap': { // legs into the comb, belly to the lane
+        const s = this.spot ??= combSpot(), at = W.copy(s.p).addScaledVector(s.n, 1).clone();
+        if (this.cling || this.seek(at, 7, dt, 3) < 1.6) { this.cling = s.n; this.vel.set(0, 0, 0); this.pos.lerp(at, damp(4, dt)); this.heading += Math.sin(this.wob * 0.4) * dt * 0.25; return 1; }
+        return 0;
+      }
+      case 'leave': { const k = this.id % 5 < 3 ? 0 : (this.id % 5) - 2, e = STATION.exits[k]; if (this.seek(V.copy(e).clone(), 15, dt, 2) < 4) { this.tubeT = 1.2 + Math.random(); this.door = k; } return 0; }
       default: return 0;
     }
   }

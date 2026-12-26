@@ -77,7 +77,7 @@ export function createTrees(leaves: number): THREE.Group {
     const a = r() * TAU, d = Math.sqrt(r()) * 930, x = Math.cos(a) * d, z = Math.sin(a) * d, y = groundAt(x, z);
     const reg = regionAt(x, z);
     if (y < WATER + 4 || (reg.id === 'salt' && r() < 0.85) || (reg.id === 'gilt' && r() < 0.45)) continue;
-    if (HIVES.some((h) => Math.hypot(h.x - x, h.z - z) < 105) || SITES.some((s) => Math.hypot(s.x - x, s.z - z) < 50)) continue;
+    if (HIVES.some((h) => Math.hypot(h.x - x, h.z - z) < 122) || SITES.some((s) => Math.hypot(s.x - x, s.z - z) < 50)) continue;
     if (Math.hypot(x - 60, z - 150) < 60 || treeSpots.some((t) => Math.hypot(t.x - x, t.z - z) < 24)) continue;
     const k = 0.7 + r() * 0.75, M = new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), Q.setFromAxisAngle(up, r() * TAU), new THREE.Vector3(k, k * (0.9 + r() * 0.35), k));
     treeSpots.push({ x, z, r: 1.6 * k, top: y + 36 * k });
@@ -109,7 +109,8 @@ export function createCrystals(): THREE.InstancedMesh {
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), E = new THREE.Euler();
   for (let i = 0; i < n; i++) {
     const g = REGIONS[i % 3 ? 4 : 3], a = r() * TAU, d = Math.sqrt(r()) * g.r * 0.85, x = g.x + Math.cos(a) * d, z = g.z + Math.sin(a) * d;
-    const near = [...HIVES, ...SITES].some((h) => Math.hypot(h.x - x, h.z - z) < 40), s = near ? 0.6 : 1 + Math.pow(r(), 4) * 15;
+    if (HIVES.some((h) => Math.hypot(h.x - x, h.z - z) < 108)) { M.makeScale(0, 0, 0); im.setMatrixAt(i, M); im.setColorAt(i, col('#fff')); continue; }
+    const near = SITES.some((h) => Math.hypot(h.x - x, h.z - z) < 40), s = near ? 0.6 : 1 + Math.pow(r(), 4) * 15;
     M.compose(new THREE.Vector3(x, groundAt(x, z) + s * 0.25, z), Q.setFromEuler(E.set((r() - 0.5) * 0.9, r() * TAU, (r() - 0.5) * 0.9)), new THREE.Vector3(s * 0.55, s * (1 + r()), s * 0.55));
     im.setMatrixAt(i, M);
     im.setColorAt(i, col(i % 3 ? ['#ffe6d2', '#ffd0c8', '#fff6ea'][i % 5 % 3] : '#58d6d0'));
@@ -119,24 +120,67 @@ export function createCrystals(): THREE.InstancedMesh {
   return im;
 }
 
-/** Where the two outer feet of a hive let bees in and out. */
-export interface Hive { def: HiveDef; center: THREE.Vector3; mouths: { pos: THREE.Vector3; dir: THREE.Vector3 }[]; tets: { p: THREE.Vector3; r: number }[] }
+export interface Hive {
+  def: HiveDef; center: THREE.Vector3;
+  /** Tube mouths at the three floor corners; the same order as the doorways inside. */
+  mouths: { pos: THREE.Vector3; dir: THREE.Vector3 }[];
+  /** The three sloping walls, outward normal and offset. */
+  walls: THREE.Plane[];
+}
+/** Hives are solid. Slide a point back out of the walls. */
+export function pushOut(h: Hive, p: THREE.Vector3, m: number): boolean {
+  let best = -1e9, w = h.walls[0];
+  for (const q of h.walls) { const d = q.distanceToPoint(p); if (d > best) { best = d; w = q; } }
+  if (best >= m) return false;
+  p.addScaledVector(w.normal, m - best);
+  return true;
+}
+
+/** One closed pyramid with worn edges and the layered bulges of a nest that was built up, season on season. */
+function shellGeometry(place: (v: THREE.Vector3) => THREE.Vector3, R: number): THREE.BufferGeometry {
+  const n = 54, parts: THREE.BufferGeometry[] = [];
+  for (const f of [[0, 1, 2], [0, 2, 3], [0, 3, 1]]) {
+    let [a, b, c] = f.map((i) => TETRA[i]);
+    const out = b.clone().sub(a).cross(c.clone().sub(a));
+    if (out.dot(a.clone().add(b).add(c)) < 0) [b, c] = [c, b];
+    const pos: number[] = [], uv: number[] = [], idx: number[] = [], id = (i: number, j: number) => (i * (i + 1)) / 2 + j;
+    const N = b.clone().sub(a).cross(c.clone().sub(a)).normalize();
+    for (let i = 0; i <= n; i++) for (let j = 0; j <= i; j++) { // rows from the tip down
+      const t = i / n, k = i ? j / i : 0, p = a.clone().multiplyScalar(1 - t).addScaledVector(b, t * (1 - k)).addScaledVector(c, t * k);
+      const l = p.length(), edge = Math.min(k, 1 - k) * t * 1.633; // distance to the nearest side edge
+      p.multiplyScalar(l > 0.62 ? (0.62 + (l - 0.62) * 0.93) / l : 1); // corners worn down
+      const h = p.y * R, lay = Math.pow(Math.abs(Math.sin(h * 0.23 + Math.sin(k * 9 + f[1] * 2) * 0.5)), 0.6), bulge = (lay * 1.15 + Math.sin(k * 17 + h * 0.13) * 0.45) * Math.min(1, edge * 9);
+      p.addScaledVector(N, bulge / R);
+      const w = place(p);
+      pos.push(w.x, w.y, w.z);
+      uv.push((k - 0.5) * t * 1.633 * R, h, edge * R);
+    }
+    for (let i = 0; i < n; i++) for (let j = 0; j <= i; j++) { idx.push(id(i, j), id(i + 1, j), id(i + 1, j + 1)); if (j < i) idx.push(id(i, j), id(i + 1, j + 1), id(i, j + 1)); }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('aFace', new THREE.Float32BufferAttribute(uv, 3)); g.setIndex(idx);
+    g.computeVertexNormals();
+    parts.push(g);
+  }
+  return merge(parts);
+}
 
 export function createHives(): { group: THREE.Group; hives: Hive[] } {
-  const group = new THREE.Group(), hives: Hive[] = [], geo = tetraGeometry();
-  const shell = mat(FACET_V, /* glsl */ `varying vec3 vP,vN,vB,vCol; varying float vI;
-    void main(){
-      vec3 V=normalize(cameraPosition-vP),N=normalize(vN);
-      // each face is comb: triangles in a triangle
-      vec3 g=vB*4.; vec3 f=min(fract(g),1.-fract(g)); float cell=min(f.x,min(f.y,f.z)); float rim=min(vB.x,min(vB.y,vB.z))*4.;
-      float wall=1.-smoothstep(.05,.11,min(cell,rim)); vec3 id=floor(g); float h=h21(id.xy*3.1+id.z*7.7+vI*1.37);
-      vec3 honey=vCol; vec3 wax=honey*vec3(.62,.42,.30);
-      float sh=mix(shadowAt(vP),1.,.25);
-      vec3 c=lit(mix(honey*.55,wax,wall),N,V,sh,1.1);
-      c+=honey*(1.-wall)*(.16+.75*h*h*(.75+.25*sin(uTime*.8+h*30.)))*smoothstep(.02,.35,cell+.1);
-      c+=honey*pow(1.-max(dot(N,V),0.),3.)*.4;
-      gl_FragColor=vec4(air(c,vP),1.);
-    }`);
+  const group = new THREE.Group(), hives: Hive[] = [];
+  const shell = (honey: THREE.Color, wax: THREE.Color, seed: number) => mat(
+    `attribute vec3 aFace; varying vec3 vP,vN,vF; void main(){ vP=position; vN=normal; vF=aFace; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }`,
+    /* glsl */ `uniform vec3 uH,uW; uniform float uS; varying vec3 vP,vN,vF;
+    void main(){ vec3 V=normalize(cameraPosition-vP),N=normalize(vN); float far=smoothstep(60.,260.,length(cameraPosition-vP));
+      vec2 q=vF.xy; float g1=n2(q*vec2(.10,.55)+uS)*.6+n2(q*vec2(.5,2.2)+uS)*.4; float lay=pow(abs(sin(vF.y*.23+g1*.5)),.6);
+      // papery wax, laid on in bands: some seasons paler, some darker
+      float band=n2(vec2(uS*3.,vF.y*.16)); vec3 a=mix(uW*.72,mix(uH,uW,.25),.30+.60*band); a*=.70+.5*g1; a*=mix(.55,1.,lay); a=mix(a,mix(uH,vec3(1.,.93,.8),.45)*.8,smoothstep(3.2,.4,vF.z)*.45);
+      vec3 M=normalize(N+vec3(0.,(g1-.5)*.8*(1.-far),0.)); float sh=mix(shadowAt(vP+N*1.2),1.,.08); vec3 c=lit(a,M,V,sh,.35);
+      // where the shell has worn through you can see the comb: the same three-sided cells, the same size as inside
+      float hole=n2(q*.062+uS*7.)*.65+n2(q*.17+uS)*.35; float open=smoothstep(.635,.665,hole)*smoothstep(3.,6.,vF.z);
+      if(open>0.){ vec2 t=vec2(q.x+q.y*.577,q.y*1.1547)/2.9; vec2 id=floor(t),f=fract(t); float up=step(1.,f.x+f.y); float e=min(min(f.x,f.y),abs(1.-f.x-f.y)); float h=h21(id+up*17.+uS);
+        float wall=1.-smoothstep(.07,.13,e); vec3 cell=mix(uH*(.10+1.05*h*h*(.8+.2*sin(uTime*.7+h*30.))),mix(uH,vec3(1.,.9,.72),.55)*.55,step(.72,h)); 
+        vec3 k=mix(cell*(.35+.65*smoothstep(.1,.34,e)),lit(mix(uW,uH,.45),N,V,sh,.5),wall); k*=smoothstep(.0,.6,open)*.85+.15; c=mix(c,k,open); c*=1.-.55*smoothstep(0.,.5,open)*smoothstep(1.,.5,open); }
+      c+=uH*pow(1.-max(dot(N,V),0.),3.)*.22*sh;
+      gl_FragColor=vec4(air(c,vP),1.); }`, { uH: { value: honey }, uW: { value: wax }, uS: { value: seed } }, { side: THREE.DoubleSide });
   const tubeMat = (c: THREE.Color) => mat(
     `attribute float aT; varying vec3 vP,vN; varying float vT; void main(){ vec4 w=modelMatrix*vec4(position,1.); vP=w.xyz; vN=normal; vT=aT; gl_Position=projectionMatrix*viewMatrix*w; }`,
     /* glsl */ `uniform vec3 uC; varying vec3 vP,vN; varying float vT;
@@ -147,33 +191,20 @@ export function createHives(): { group: THREE.Group; hives: Hive[] } {
 
   for (const def of HIVES) {
     const [sx, sy, sz, sh] = def.skew, R = def.r, gy = groundAt(def.x, def.z);
-    const base = new THREE.Vector3(def.x, gy + 30 + (R * sy) / 3, def.z);
-    const place = (v: THREE.Vector3) => new THREE.Vector3((v.x + sh * v.y * 0.6) * sx, v.y * sy, v.z * sz).multiplyScalar(R).add(base);
-    let cs = [new THREE.Vector3()], k = 1;
-    const tets: Hive['tets'] = [];
-    for (let it = 0; it < 4; it++) {
-      k /= 2;
-      cs = cs.flatMap((c) => TETRA.map((v) => c.clone().addScaledVector(v, k)));
-      if (it === 2) for (const c of cs) tets.push({ p: place(c), r: R * k * 0.62 });
-    }
-    const im = new THREE.InstancedMesh(geo, shell, cs.length), M = new THREE.Matrix4(), hon = col(def.honey), tmp = new THREE.Color();
-    cs.forEach((c, i) => {
-      const p = place(c), s = R * k * 0.985;
-      M.set(s * sx, s * sh * 0.6 * sx, 0, p.x, 0, s * sy, 0, p.y, 0, 0, s * sz, p.z, 0, 0, 0, 1);
-      im.setMatrixAt(i, M);
-      im.setColorAt(i, tmp.copy(hon).lerp(col(def.wax), ((i * 37) % 10) / 16));
-    });
-    im.boundingSphere = new THREE.Sphere(base, R * 1.7);
-    im.layers.enable(1);
-    group.add(im);
+    const base = new THREE.Vector3(def.x, gy - 2 + (R * sy) / 3, def.z); // sits on the ground, a little sunk in
+    const place = (v: THREE.Vector3) => new THREE.Vector3((v.x + sh * (v.y + 1 / 3) * 0.6) * sx, v.y * sy, v.z * sz).multiplyScalar(R).add(base);
+    const hon = col(def.honey), body = new THREE.Mesh(shellGeometry(place, R), shell(hon.clone(), col(def.wax), hives.length * 1.7 + 0.4));
+    body.layers.enable(1);
+    group.add(body);
+    const P = TETRA.map(place), walls = [[0, 1, 2], [0, 2, 3], [0, 3, 1]].map((f) => { const w = new THREE.Plane().setFromCoplanarPoints(P[f[0]], P[f[1]], P[f[2]]); return w.distanceToPoint(base) > 0 ? w.negate() : w; });
     // The queen's tubules come out of all four corners; bees use the lower three.
     const mouths: Hive['mouths'] = [];
     TETRA.forEach((v, i) => {
       const a = place(v), out = new THREE.Vector3(v.x, 0, v.z).normalize();
       const pts = i === 0
-        ? [a, a.clone().add(new THREE.Vector3(1, 9, 2)), a.clone().add(new THREE.Vector3(7, 17, -3)), a.clone().add(new THREE.Vector3(5, 26, -9))]
-        : [a.clone().addScaledVector(out, -3), a.clone().addScaledVector(out, 9).add(new THREE.Vector3(0, 3, 0)), a.clone().addScaledVector(out, 19).setY(a.y - 6), a.clone().addScaledVector(out, 25).setY(groundAt(a.x + out.x * 25, a.z + out.z * 25) + 13)];
-      const curve = new THREE.CatmullRomCurve3(pts), tg = new THREE.TubeGeometry(curve, 30, 2.5, 6), p = tg.attributes.position, uv = tg.attributes.uv, t = new Float32Array(p.count);
+        ? [a.clone().add(new THREE.Vector3(0, -9, 0)), a.clone().add(new THREE.Vector3(1, 5, 2)), a.clone().add(new THREE.Vector3(7, 17, -3)), a.clone().add(new THREE.Vector3(5, 26, -9))]
+        : [a.clone().addScaledVector(out, -9).setY(gy + 6), a.clone().addScaledVector(out, 2).setY(gy + 13), a.clone().addScaledVector(out, 12).setY(gy + 17), a.clone().addScaledVector(out, 21).setY(gy + 13)];
+      const curve = new THREE.CatmullRomCurve3(pts), tg = new THREE.TubeGeometry(curve, 30, 3, 8), p = tg.attributes.position, uv = tg.attributes.uv, t = new Float32Array(p.count);
       for (let q = 0; q < p.count; q++) {
         t[q] = uv.getX(q);
         const o = curve.getPointAt(t[q]), f = 0.75 + Math.pow(Math.max(0, t[q] - 0.75) * 4, 2) * 0.9;
@@ -186,7 +217,7 @@ export function createHives(): { group: THREE.Group; hives: Hive[] } {
       group.add(mesh);
       if (i) mouths.push({ pos: curve.getPointAt(1), dir: curve.getTangentAt(1).normalize() });
     });
-    hives.push({ def, center: base, mouths, tets });
+    hives.push({ def, center: base, mouths, walls });
   }
   return { group, hives };
 }

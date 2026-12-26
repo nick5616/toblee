@@ -4,6 +4,8 @@ import { smooth } from '../core/math';
 
 export const WORLD = 960; // the wind turns you back past this
 export const WATER = -15;
+/** Centre to corner of a hive. The outside and the inside use the same number, so they are the same building. */
+export const HIVE_R = 78;
 
 export interface Region { id: string; name: string; x: number; z: number; r: number; tint: string; grass: number; species: number }
 export const REGIONS: Region[] = [
@@ -15,13 +17,14 @@ export const REGIONS: Region[] = [
 ];
 export const LAKE = { x: 90, z: -600, r: 190, name: 'Lake Cosine' };
 
-export interface Species { name: string; value: number; petal: string; deep: string; pollen: string; size: number; tips: number }
+export interface Species { name: string; value: number; petal: string; deep: string; pollen: string; size: number; tips: number; holds: number }
 export const SPECIES: Species[] = [
-  { name: 'gildbell', value: 1, petal: '#ffc52e', deep: '#f0721c', pollen: '#ffd23f', size: 11, tips: 6 },
-  { name: 'rubywick', value: 2, petal: '#ff5a3c', deep: '#a3123a', pollen: '#ff7a45', size: 13, tips: 3 },
-  { name: 'hushbell', value: 3, petal: '#b79bff', deep: '#5b2fae', pollen: '#d9b8ff', size: 14, tips: 6 },
-  { name: 'moonwick', value: 5, petal: '#7ff0e2', deep: '#1a6f9c', pollen: '#a8fff2', size: 12, tips: 3 },
-  { name: 'saltlily', value: 4, petal: '#fff1e2', deep: '#ff9fb0', pollen: '#ffffff', size: 15, tips: 3 },
+  { name: 'gildbell', value: 1, petal: '#ffc52e', deep: '#f0721c', pollen: '#ffd23f', size: 11, tips: 6, holds: 4 },
+  { name: 'rubywick', value: 2, petal: '#ff5a3c', deep: '#a3123a', pollen: '#ff7a45', size: 13, tips: 3, holds: 4 },
+  { name: 'hushbell', value: 3, petal: '#b79bff', deep: '#5b2fae', pollen: '#d9b8ff', size: 14, tips: 6, holds: 4 },
+  { name: 'moonwick', value: 5, petal: '#7ff0e2', deep: '#1a6f9c', pollen: '#a8fff2', size: 12, tips: 3, holds: 4 },
+  { name: 'saltlily', value: 4, petal: '#fff1e2', deep: '#ff9fb0', pollen: '#ffffff', size: 15, tips: 3, holds: 4 },
+  { name: 'sunflower', value: 1.5, petal: '#ffb400', deep: '#d4560c', pollen: '#ffcf4a', size: 21, tips: 0, holds: 9 },
 ];
 
 export interface HiveDef {
@@ -34,13 +37,13 @@ export interface HiveDef {
   queen: string; likes: number; perk: string; perkText: string; line: string;
 }
 export const HIVES: HiveDef[] = [
-  { id: 'equila', name: 'Equila', folk: 'Equilaterals', x: 0, z: -70, r: 60, wax: '#c97a1e', honey: '#ffb01f', base: '#ffbf2b', stripe: '#3a1c0c',
+  { id: 'equila', name: 'Equila', folk: 'Equilaterals', x: 0, z: -70, r: HIVE_R, wax: '#c97a1e', honey: '#ffb01f', base: '#ffbf2b', stripe: '#3a1c0c',
     shape: [0, 1, 1], skew: [1, 1, 1, 0], queen: 'Queen Trine', likes: 0, perk: '', perkText: '', line: 'Home. Three equal sides and strong opinions about breakfast.' },
-  { id: 'isosce', name: 'Isosce', folk: 'Isosceles', x: -600, z: -500, r: 54, wax: '#7d5bb5', honey: '#c9a2ff', base: '#d9b6ff', stripe: '#3b2468',
+  { id: 'isosce', name: 'Isosce', folk: 'Isosceles', x: -600, z: -500, r: 70, wax: '#7d5bb5', honey: '#c9a2ff', base: '#d9b6ff', stripe: '#3b2468',
     shape: [0, 1.38, 0.9], skew: [0.78, 1.5, 0.78, 0], queen: 'Queen Lengthe', likes: 1, perk: 'Long Glide', perkText: 'You fly 18% faster.', line: 'Tall, elegant, two sides the same. They will mention it.' },
-  { id: 'scalene', name: 'Scalene', folk: 'Scalenes', x: 640, z: -400, r: 54, wax: '#c2452d', honey: '#ff8a4c', base: '#ff9d6b', stripe: '#6b1230',
+  { id: 'scalene', name: 'Scalene', folk: 'Scalenes', x: 640, z: -400, r: 70, wax: '#c2452d', honey: '#ff8a4c', base: '#ff9d6b', stripe: '#6b1230',
     shape: [0.42, 0.94, 1.05], skew: [1.2, 0.9, 0.85, 0.5], queen: 'Queen Askew', likes: 2, perk: 'Crooked Pockets', perkText: 'You carry 8 more pollen.', line: 'No two sides alike. Best parties on this face.' },
-  { id: 'right', name: 'Rightangle', folk: 'Rights', x: 590, z: 610, r: 54, wax: '#c9a58a', honey: '#ffe3c2', base: '#fff0dc', stripe: '#8a5a52',
+  { id: 'right', name: 'Rightangle', folk: 'Rights', x: 590, z: 610, r: 70, wax: '#c9a58a', honey: '#ffe3c2', base: '#fff0dc', stripe: '#8a5a52',
     shape: [-0.55, 1.05, 0.95], skew: [1, 1.05, 1, -0.75], queen: 'Queen Hypotenuse', likes: 3, perk: 'The Shortest Path', perkText: 'Flying costs you half the nectar.', line: 'Ninety degrees, and never once wrong.' },
 ];
 export const HOME = HIVES[0];
