@@ -23,7 +23,7 @@ import { Closer, STEPS } from './closer';
 import { pips, rank, tier } from './bonds';
 import { Director } from './director';
 import { Planet, type Trip } from './planet';
-import { BEE_NAMES, DAY_END, LAWS, QUEEN, QUEEN_NEW, REGION_LINES } from './lore';
+import { BEE_NAMES, DAY_END, LAWS, QUEEN, QUEEN_NEW, REGION_LINES, TOBLERONE } from './lore';
 import { STRIPES, UI, type Mark } from './ui';
 
 const DAY = 400; // seconds of light
@@ -422,7 +422,7 @@ export class Game {
         if (b.trait.social * 0.5 + b.trust > 0.5) { b.state = 'follow'; b.followT = 90; b.bond.flew++; this.regard(b, 0.09); b.speak('Right behind you!', 3); return this.endTalk(); }
         return open(pick(['I have a patch I am in the middle of. Ask me again when I know you better.', 'I would, but I just got my load balanced.']));
       }
-      if (i === 2) return open(b.mood(this.world));
+      if (i === 2) { const m = b.mood(this.world); if (TOBLERONE.includes(m)) this.ui.law('word'); return open(m); }
     }); }, b);
     b.talking = 1.6;
     open(pick([`${save.name}! ${b.trust > 0.6 ? 'I was hoping it was you.' : 'Hi hi.'}`, `Oh, ${save.name}. ${b.load > 4 ? 'Careful, I am carrying.' : 'Good corners today.'}`, b.hive ? `An Equilateral! Out here! ${save.name}, was it?` : `Morning, ${save.name}. Or whatever part of it this is.`]));
@@ -434,7 +434,7 @@ export class Game {
     const done = i ? f >= 30 : this.honey >= this.quota;
     const fmt = (s: string) => s.replace(/\{n\}/g, save.name).replace('{q}', String(this.quota)).replace(/\{h\}/g, String(Math.floor(this.honey))).replace('{f}', String(f)).replace('{t}', this.pipe.triangles.toLocaleString('en-US'));
     const line = step === 0 ? pick(L.hello) : step === 1 ? pick(done ? L.done : L.quota) : L.deep[(save.day - 1 + this.deep++) % L.deep.length];
-    if (step === 2) this.ui.law(line.includes('squeeze') ? 'pinch' : line.includes('six hundred') ? 'fifth' : line.includes('{t}') || line.includes('glass') ? 'thread' : 'gap');
+    if (step === 2) this.ui.law(line.includes('Toblerone') ? 'word' : line.includes('squeeze') ? 'pinch' : line.includes('six hundred') ? 'fifth' : line.includes('{t}') || line.includes('glass') ? 'thread' : 'gap');
     const ask = [i ? 'What do you like?' : 'How is the honey?', 'Tell me something true', 'Goodbye'];
     this.ui.say(d.queen, fmt(line), ask, (k) => { if (k === 2) this.endTalk(); else this.askThen(ask[k], () => this.queenTalk(k + 1)); });
   }

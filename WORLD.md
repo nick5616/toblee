@@ -64,6 +64,12 @@ It comes through a ring in Moonwick Hollow. In our universe pi is a number. Ther
 
 You cannot sting it. But three bees around it make a frame, and a frame is the smallest thing that cannot be bent. Inside a frame, the Round has to be in one particular place. Then the queen can hit it.
 
+## Toblerone
+
+They all know about it. Nobody taught them, and nobody has seen one.
+
+One theory is that it is what the Gap leaves behind: if every solid thing is slightly unfinished, then everybody carries a faint idea of something that is not. A row of corners, all agreeing, with nothing left over. Another theory is that it leaked in from our side, the way pi did, except that this time it was nice.
+
 ## What is a Toblee, then?
 
 A great many small things that tried every way of not falling over and found one that also liked flowers. The hive is the same thing one size up.

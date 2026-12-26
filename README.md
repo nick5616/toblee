@@ -1,4 +1,6 @@
-# Toblee or Not Toblee
+# Bee 2: Electric Buzzaloo
+
+Also known as *Toblee or Not Toblee*. Both names are correct. There is no Bee 1.
 
 An acute bee simulator. You are a small plush triangular bee on a planet where nothing is round. Fly out, gather pollen, ripen it into honey, dance about where you have been, and be inside a hive before the planet tips onto its next side.
 

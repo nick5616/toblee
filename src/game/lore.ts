@@ -20,6 +20,7 @@ export const LAWS: Law[] = [
   { id: 'square', title: 'Someone built a square once', text: 'It is still lying there. Nobody knows who, or what they thought would happen. The Rights hold a small service here every year.' },
   { id: 'pi', title: 'Where Pi leaks in', text: 'A perfect ring in the grass, and nothing grows inside it. In your universe pi is a number. Here it is an animal, and this is the hole it comes through.' },
   { id: 'sun', title: 'Too big to bow', text: 'Every flower hangs its head to hide from the rain except this one, which is too heavy and too proud. It meets the weather halfway, face tipped down, and every seed in it has three sides. They all agree about where the sun is.' },
+  { id: 'word', title: 'Toblerone', text: 'Every Toblee hatches already knowing one word, and the word is Toblerone. Nobody has ever seen one. They agree that it is long, that it has a great many corners, that it comes from somewhere with mountains, and that it is sweet. They get a little quiet when they say it.' },
   { id: 'dance', title: 'Walking is talking', text: 'Lean into the angle, waggle for the distance, and everyone watching knows where you have been. A good dance moves more pollen than a good pair of wings.' },
   { id: 'fifth', title: 'The next one up', text: 'One corner is a point. Two make a line. Three hold still. Four have an inside. The queen says there is a fifth, in a direction she cannot point to, and that over there six hundred pyramids fit together perfectly, five to every edge, and nothing leaks at all.' },
   { id: 'thread', title: 'What she sees', text: 'Queen Trine says everything in this world is made of triangles: the honey, the hills, the light on your face. She says she counted. She says she can see the glass, and there is someone round-eyed on the other side of it.' },
@@ -44,6 +45,8 @@ export const QUEEN: Record<string, { hello: string[]; quota: string[]; done: str
       'Do you know why I have one eye? Two eyes tell you how far away a thing is. One eye tells you that it is there. I find that is usually enough.',
       'You are not one thing, {n}. You are a great many small things that found a way of holding on. So is this hive. So, I suspect, is whoever is holding you.',
       'The Rounds are not wicked. They want to be finished, and there is no such thing. I would be hungry too.',
+      'You want to know about Toblerone. Everybody does. I am the oldest thing on this face and I hatched knowing it too. I think it is what we would be if we were finished.',
+      'You may have heard this is the second one. Nobody will tell me what happened in the first.',
       'There is someone behind the glass. They think they are being you. Wave with a wing. It is only polite.',
     ],
   },
@@ -62,6 +65,17 @@ export const QUEEN: Record<string, { hello: string[]; quota: string[]; done: str
 };
 export const QUEEN_NEW = (d: HiveDef) => `${d.queen} has decided you are family. ${d.perk}: ${d.perkText}`;
 
+/** They all know about it. They could not tell you how. */
+export const TOBLERONE = [
+  'Do you ever just think about Toblerone?',
+  'My egg-mother used to say, be good and you will see Toblerone. I have been very good.',
+  'Toblerone. Sorry. It just comes out sometimes.',
+  'I heard it is twelve of us standing in a row, and nobody is in charge.',
+  'They say the mountains at the edge are only one Toblerone, seen from the side.',
+  'I have never tasted Toblerone. I miss it, though.',
+  'You break it by pushing, not pulling. I do not know what that means. I have always known it.',
+  'I dreamed about Toblerone again. It was wearing a little coat.',
+];
 export const CHAT = {
   bold: ['I looked straight at a Round once. It looked like me but calmer.', 'If you call, I am coming. I do not even need a reason.', 'I licked the lightning. Do not lick the lightning.'],
   shy: ['Is it quiet? It feels quiet. Is it?', 'I like the middle of the hive. It has the most hive around it.', 'I only fly near tall things.'],

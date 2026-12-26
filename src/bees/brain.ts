@@ -14,7 +14,7 @@ import { surfaceAt } from '../world/terrain';
 import { combSpot, confine, hivePath, STATION } from '../hive/interior';
 import type { BeeLook } from './model';
 import type { Round } from './round';
-import { CHAT } from '../game/lore';
+import { CHAT, TOBLERONE } from '../game/lore';
 import { newBond, type Bond } from '../game/bonds';
 
 export interface Memory { est: number; at: number; from: string }
@@ -83,6 +83,7 @@ export class Bee {
     return b;
   }
   mood(w: World): string {
+    if (Math.random() < 0.24) return pick(TOBLERONE);
     if (this.state === 'nap') return pick(CHAT.sleepy);
     if (w.time > 0.82) return pick(CHAT.dusk);
     if (this.load > CAP * 0.7) return pick(CHAT.loaded);
@@ -134,7 +135,8 @@ export class Bee {
       if (pal) {
         const play = t.curious > 0.5 && Math.random() < 0.5;
         this.state = play ? 'play' : 'chat'; this.pal = pal; this.timer = play ? 6 : 4;
-        if (!play) { // gossip is real: each learns the other's best patch
+        if (!play && Math.random() < 0.12) { this.speak('Toblerone.', 3); pal.speak('Toblerone.', 5); } // nothing more needs saying
+        else if (!play) { // gossip is real: each learns the other's best patch
           const a = this.bestPatch(w), b = pal.bestPatch(w);
           if (a) pal.remember(a.id, this.mem.get(a.id)!.est, this.mem.get(a.id)!.at, this.name);
           if (b) this.remember(b.id, pal.mem.get(b.id)!.est, pal.mem.get(b.id)!.at, pal.name);
