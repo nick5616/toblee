@@ -279,7 +279,7 @@ export class Game {
       const r = Math.hypot(me.pos.x, me.pos.z); if (r > WORLD) { me.vel.x -= (me.pos.x / r) * (r - WORLD) * dt * 8; me.vel.z -= (me.pos.z / r) * (r - WORLD) * dt * 8; this.once('edge', 'The edge of this face. The wind here has opinions.'); }
       for (const t of treeSpots) { const dx = me.pos.x - t.x, dz = me.pos.z - t.z, d = Math.hypot(dx, dz), k = t.r + 0.9; if (d < k && me.pos.y < t.top - 8) { me.pos.x = t.x + (dx / (d || 1)) * k; me.pos.z = t.z + (dz / (d || 1)) * k; } }
       for (const h of this.hives) if (h.center.distanceTo(me.pos) < h.def.r * 1.8) pushOut(h, me.pos, 2);
-      if (me.pos.y > 165 || r > WORLD - 40) this.ui.law('bowl');
+      if (me.pos.y > 165) this.ui.law('air'); if (r > WORLD - 40) this.ui.law('bowl');
       // a mouth of a tube will take you if you come close
       me.safe -= dt;
       if (me.safe <= 0 && me.stun <= 0) this.hives.forEach((h, k) => h.mouths.forEach((m, q) => { if (this.mode === 'wild' && m.pos.distanceTo(me.pos) < 5) this.ride(true, k, q); }));

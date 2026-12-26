@@ -32,10 +32,6 @@ export class UI {
       if (!b) return;
       e.preventDefault(); e.stopImmediatePropagation(); b.click();
     }, true);
-    // Two names, one game. The title tips from one to the other, the way everything here turns.
-    const side = (...l: string[]) => `<span class="side" aria-hidden="true">${l.map((w) => `<span>${w}</span>`).join('')}</span>`, h = document.querySelector('#title h1')!;
-    h.innerHTML = side('Bee 2:', 'Electric', 'Buzzaloo') + side('Toblee', 'or Not', 'Toblee');
-    const flip = setInterval(() => { if ($('title').hidden) clearInterval(flip); else h.classList.toggle('tipped'); }, 6500);
     for (let i = 0; i < 6; i++) { const d = document.createElement('div'); d.className = 'lab'; d.hidden = true; $('labels').append(d); this.labs.push(d); }
   }
   private set(el: HTMLElement, key: string, v: string, f: () => void): void { if (this.last[key] !== v) { this.last[key] = v; void el; f(); } }

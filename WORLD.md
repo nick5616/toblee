@@ -36,7 +36,13 @@ Queen Trine can feel which way that is. She cannot turn that way. It may be the 
 
 ## The planet
 
-It is a pyramid too. Down points toward its middle, so the centre of each face is the lowest place on that face, and walking outward is walking uphill. The air and the water pool in the middle, and the edges are mountains that stand out past the sky. Everyone lives at the bottom of a flat thing.
+It is a pyramid too, and so is everything about it.
+
+In our universe a planet is round because of gravity, not because of the shape of its atoms. Gravity pulls the same from every direction, so anything that sticks out gets dragged back in until nothing does. That is why gas giants are round as well, and they are the roundest of all, since gas cannot hold up a mountain. If you built a pyramid planet over here, its air would ignore the pyramid and gather in a ball, and the corners would poke out into space.
+
+There, gravity has to pay for corners like everything else. A pull that fades evenly in all directions is a ball, which nobody can afford. The cheapest pull that can surround something has four sides. So **down comes in four kinds**. Everywhere on one face, down is exactly the same direction, which is why the fields are flat and the lakes lie still. Cross an edge and down changes all at once, by 109.47 degrees.
+
+Air goes wherever down lets it, so the sky is a pyramid: a big thin one sitting on a slightly smaller one, with the edge mountains standing up through it. Gas giants are pyramids too, with their stripes running round each face in triangles.
 
 It cannot spin, because spinning is a round thing to do: every moment of a spin is a new direction, and a universe that counts corners does not do in-between. Even empty space has a grain here, with notches a pyramid can sit in. So the planet leans. It leans a little further every hour, which is why the sun crosses the sky, and when it has leaned as far as it can it goes over onto its next face, all at once, by 109.47 degrees. That is the angle between the directions two faces of a real pyramid point. The moons turn the same way, in clicks, on orbits with three corners.
 

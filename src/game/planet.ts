@@ -3,8 +3,8 @@
 // It is a pyramid, and it cannot spin, because spinning is a round thing to
 // do. It can only sit in a notch. All day it leans a little further, which is
 // why the sun crosses the sky, and when it has leaned as far as it can it goes
-// over onto its next face, all at once. Air pools in the middle of each face
-// (that is the lowest place on it), so the edges stand out in the dark.
+// over onto its next face, all at once. Its pull has four sides, so its air is
+// a pyramid as well, a little bigger, with the edge mountains poking through.
 import * as THREE from 'three';
 import { clamp, damp, fbm, lerp, mulberry, noise2, smooth, TAU } from '../core/math';
 import { mat, TETRA, tetraGeometry } from '../render/shared';
@@ -12,12 +12,12 @@ import { Pollen } from '../world/fx';
 import { GLOW } from '../world/sky';
 import { col, HIVES, LAKE, REGIONS, regionWeight } from '../world/places';
 
-const R = 10, IN = R / 3, MAP = (R * 0.4714) / 1180; // map metres to planet units
+const R = 10, IN = R / 3, AIR = 1.5, MAP = (R * 0.4714) / 1180; // map metres to planet units
 const TIP = (109.4712 * Math.PI) / 180; // from one face's normal to the next
 export type Trip = 'arrive' | 'dusk' | 'dawn';
 /** Beats of each trip: [start, end, text]. */
 const LINES: Record<Trip, (day: number) => [number, number, string][]> = {
-  arrive: () => [[0.8, 5.4, 'This is a planet.'], [5.8, 10.6, 'It never learned to be round.']],
+  arrive: () => [[0.8, 5.4, 'This is a planet.'], [5.8, 10.6, 'It never learned to be round. Neither did its sky.']],
   dusk: () => [[0.5, 4.9, 'It cannot spin. It leans all day, a little further every hour.'], [5.2, 7.0, 'And then it tips.'], [8.6, 13.0, 'Your side goes dark. Another side wakes up.']],
   dawn: (d) => [[0.3, 2.6, 'Hold on.'], [4.4, 8.4, `Day ${d}. The sun has found your side again.`]],
 };
@@ -33,6 +33,7 @@ export class Planet {
   private q0 = new THREE.Quaternion(); private axis = [new THREE.Vector3(), new THREE.Vector3()];
   private n0 = TETRA[0].clone().negate(); // our face, in the planet's own frame
   private home = new THREE.Vector3(); private light = { value: new THREE.Vector3(-0.72, 0.42, 0.55).normalize() };
+  private eye = { uCO: { value: new THREE.Vector3() }, uLO: { value: new THREE.Vector3() } }; // camera and sun, as the planet sees them
   private ring = { uT: { value: 99 }, uA: { value: 1 } }; private dust = new Pollen(260); private last = 0;
 
   constructor() {
@@ -71,14 +72,28 @@ export class Planet {
       `attribute vec3 aCol; attribute float aSea; varying vec3 vP,vN,vC,vO; varying float vS; void main(){ vO=position; vC=aCol; vS=aSea; vec4 w=modelMatrix*vec4(position,1.); vP=w.xyz; vN=mat3(modelMatrix)*normal; gl_Position=projectionMatrix*viewMatrix*w; }`,
       /* glsl */ `uniform vec3 uL; varying vec3 vP,vN,vC,vO; varying float vS; void main(){ vec3 V=normalize(cameraPosition-vP),N=normalize(vN); float d=max(dot(N,uL),0.); vec3 c=vC*(vec3(.030,.034,.085)+vec3(1.45,1.12,.76)*d);
         c+=vS*vec3(1.6,1.2,.7)*pow(max(dot(reflect(-V,N),uL),0.),40.)*2.*step(.01,d); c+=vC*vec3(.25,.3,.7)*.10*pow(1.-max(dot(N,V),0.),3.); gl_FragColor=vec4(c,1.); }`, L)));
-    // Air finds the lowest place, so it sits in the middle of every face like water in a dish.
-    this.globe.add(new THREE.Mesh(new THREE.SphereGeometry(5.25, 96, 64), mat(
-      `varying vec3 vP,vN,vO; void main(){ vO=position; vec4 w=modelMatrix*vec4(position,1.); vP=w.xyz; vN=mat3(modelMatrix)*normal; gl_Position=projectionMatrix*viewMatrix*w; }`,
-      /* glsl */ `uniform vec3 uL; varying vec3 vP,vN,vO; void main(){ vec3 V=normalize(cameraPosition-vP),N=normalize(vN); float d=dot(N,uL), day=smoothstep(-.25,.35,d), f=1.-max(dot(N,V),0.);
-        vec3 o=normalize(vO); float m=max(max(-o.y,dot(o,-vec3(0.,-.3333,.9428))),max(dot(o,-vec3(-.8165,-.3333,-.4714)),dot(o,-vec3(.8165,-.3333,-.4714)))); float rim=smoothstep(.635,.80,m);
-        vec3 w=pow(abs(o),vec3(5.)); w/=w.x+w.y+w.z; float cl=0.; if(w.x>.02) cl+=w.x*fbm2(vO.yz*1.3+fbm2(vO.yz*2.2+uTime*.02)*1.1); if(w.y>.02) cl+=w.y*fbm2(vO.xz*1.3+fbm2(vO.xz*2.2+uTime*.02)*1.1+7.); if(w.z>.02) cl+=w.z*fbm2(vO.xy*1.3+fbm2(vO.xy*2.2+uTime*.02)*1.1+3.); cl=smoothstep(.50,.74,cl);
-        vec3 air_=mix(vec3(.30,.52,1.),vec3(1.,.72,.42),smoothstep(.55,.0,d))*day; vec3 c=air_*(.10+.75*f*f)*1.1; float a=(.05+.42*f*f*f)*rim; vec3 k=mix(vec3(.05,.05,.11),vec3(1.25,1.08,.88),day);
-        gl_FragColor=vec4(c*rim+k*cl*.75*rim, 1.-(1.-a)*(1.-cl*.72*rim)); }`, L, { transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor })));
+    // The air: a bigger pyramid around the first. Each view ray is followed through it until it
+    // leaves or meets the ground, so it is thin looking straight down and thick along the edges.
+    const air = new THREE.Mesh(tetraGeometry(), mat(`varying vec3 vO; void main(){ vec4 w=modelMatrix*vec4(position,1.); vO=position*${(3 * (IN + AIR)).toFixed(3)}; gl_Position=projectionMatrix*viewMatrix*w; }`,
+      /* glsl */ `uniform vec3 uCO,uLO; varying vec3 vO;
+        const float IN=${IN.toFixed(4)}, TH=${AIR.toFixed(3)};
+        vec4 sides(vec3 p){ return -vec4(p.y, dot(p,vec3(0.,-.33333,.94281)), dot(p,vec3(-.81650,-.33333,-.47140)), dot(p,vec3(.81650,-.33333,-.47140))); }
+        float top(vec4 s){ return max(max(s.x,s.y),max(s.z,s.w)); }
+        vec2 span(vec4 o,vec4 d,float k){ vec2 r=vec2(-1e5,1e5); for(int i=0;i<4;i++){ float t=(k-o[i])/(abs(d[i])<1e-5?1e-5:d[i]); if(d[i]<0.) r.x=max(r.x,t); else r.y=min(r.y,t); } return r; }
+        void main(){
+          vec3 rd=normalize(vO-uCO); vec4 so=sides(uCO), sd=sides(rd); vec2 a=span(so,sd,IN+TH), g=span(so,sd,IN), k=span(so,sd,IN+.24);
+          bool ground=g.x<g.y&&g.y>0.; float t0=max(a.x,0.), t1=ground?max(g.x,t0):a.y; if(t1<=t0) discard;
+          float st=(t1-t0)/12., sum=0.; vec3 lit_=vec3(0.);
+          for(int i=0;i<12;i++){ vec3 p=uCO+rd*(t0+st*(float(i)+.5)); vec4 s=sides(p); float m=top(s), h=clamp(1.-(m-IN)/TH,0.,1.); float w=(h*h*.8+.10)*st; vec4 q=max(s-m+.9,0.); q/=q.x+q.y+q.z+q.w;
+            vec3 n=-(q.x*vec3(0.,1.,0.)+q.y*vec3(0.,-.33333,.94281)+q.z*vec3(-.8165,-.33333,-.4714)+q.w*vec3(.8165,-.33333,-.4714)); float d=dot(normalize(n),uLO);
+            lit_+=w*mix(vec3(.26,.50,1.),vec3(1.,.66,.36),smoothstep(.55,-.05,d))*smoothstep(-.28,.40,d); sum+=w; }
+          float thin=ground?.5:1.; vec3 c=lit_*.34*thin; float al=1.-exp(-sum*.10*thin);
+          if(k.x<k.y&&k.x>0.){ vec3 p=uCO+rd*k.x; vec4 s=sides(p); float m=top(s), m2=-1e5; for(int i=0;i<4;i++) if(s[i]<m-1e-4) m2=max(m2,s[i]);
+            vec3 n=m==s.x?vec3(0.,-1.,0.):m==s.y?vec3(0.,.33333,-.94281):m==s.z?vec3(.8165,.33333,.4714):vec3(-.8165,.33333,.4714), u=normalize(cross(n,vec3(.31,.17,.93))), v=cross(n,u); vec2 q=vec2(dot(p,u),dot(p,v))*1.1+n.xz*9.;
+            float cl=smoothstep(.50,.74,fbm2(q+fbm2(q*1.7+uTime*.02)*1.1))*smoothstep(.5,2.6,m-m2), d=dot(uLO,n);
+            c=mix(c,mix(vec3(.05,.05,.11),vec3(1.25,1.08,.88),smoothstep(-.2,.4,d)),cl*.72); al=1.-(1.-al)*(1.-cl*.72); }
+          gl_FragColor=vec4(c,al); }`, this.eye, { transparent: true, depthWrite: false, depthTest: false, side: THREE.BackSide, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor }));
+    air.scale.setScalar(3 * (IN + AIR)); air.renderOrder = 1; air.frustumCulled = false; this.globe.add(air);
     this.scene.add(this.globe);
 
     // the sky between things: stars, and a faint grain, because space has notches too
@@ -96,9 +111,15 @@ export class Planet {
     quad(110, `uniform float uT,uA; void main(){ float t=tri(vQ), c=0.; for(int i=0;i<3;i++){ float r=.13+(uT-float(i)*.28)*.30; if(r>.13) c+=exp(-pow((t-r)*(95.-float(i)*18.),2.))*exp(-(uT-float(i)*.28)*1.5)*(1.-float(i)*.25); } gl_FragColor=vec4(vec3(1.,.78,.42)*c*uA*.75,0.); }`, this.ring, true);
     for (let i = 0; i < 3; i++) {
       const m = new THREE.Mesh(tetraGeometry(), mat(`attribute vec3 aBary; varying vec3 vN,vP; void main(){ vec4 w=modelMatrix*vec4(position,1.); vP=w.xyz; vN=mat3(modelMatrix)*normal; gl_Position=projectionMatrix*viewMatrix*w; }`,
-        `uniform vec3 uL,uC; varying vec3 vN,vP; void main(){ float d=max(dot(normalize(vN),uL),0.); gl_FragColor=vec4(uC*(.05+1.5*d)*(.75+.4*n2(vP.xy*2.+vP.z)),1.); }`, { ...L, uC: { value: col(['#ffd9a8', '#c7b4e8', '#e89a82'][i]) } }));
+        `uniform vec3 uL,uC; varying vec3 vN,vP; void main(){ float d=max(dot(normalize(vN),uL),0.); gl_FragColor=vec4(uC*(.05+1.5*d)*(.75+.4*n2(vP.xy*2.+vP.z)),1.); }`, { ...L, uC: { value: col(['#ffd9a8', '#c7b4e8', '#e89a82'][i]) } }, { transparent: true }));
       m.scale.setScalar([1.5, 0.85, 0.55][i]); this.scene.add(m); this.moons.push(m);
     }
+    // A gas giant, a long way off. Nothing solid in it at all, and it still has four corners. Its stripes go round in threes.
+    const giant = new THREE.Mesh(tetraGeometry(), mat(`attribute vec3 aBary; varying vec3 vN,vB,vO; void main(){ vB=aBary; vO=position; vN=mat3(modelMatrix)*normal; gl_Position=projectionMatrix*viewMatrix*modelMatrix*vec4(position,1.); }`,
+      /* glsl */ `uniform vec3 uL; varying vec3 vN,vB,vO; void main(){ float d=max(dot(normalize(vN),uL),0.), e=min(vB.x,min(vB.y,vB.z))*3.; vec2 q=vO.xy*2.2+vO.z*1.7; float s=e+(fbm2(q*2.+vec2(uTime*.03,0.))-.5)*.10;
+        float b=smoothstep(.15,.85,fbm2(vec2(s*9.,3.))+.12*sin(s*30.)), b2=.5+.5*sin(s*9.+1.); vec3 c=mix(mix(vec3(.62,.30,.20),vec3(.98,.78,.52),b),mix(vec3(.42,.24,.42),vec3(1.,.90,.74),b2),.5);
+        c*=c*(.16+.95*d); c+=vec3(.9,.5,.35)*.10*smoothstep(.10,0.,e)*(.3+d); gl_FragColor=vec4(c,1.); }`, L));
+    giant.scale.setScalar(12); giant.position.set(38, -13, -58); giant.rotation.set(0.25, 1.35, 0.3); this.scene.add(giant);
     this.scene.add(this.dust.mesh);
 
     // Our face toward the camera and the sun, corner up.
@@ -167,6 +188,8 @@ export class Planet {
     else { if (t < 7.6) { pos.set(lerp(-26, 3.5, smooth(0, 7.6, t)), lerp(-7, 3.2, smooth(0, 7.6, t)), 0); pos.z = Math.sqrt(Math.max(1, (lerp(46, 31.4, smooth(0, 7.6, t)) * wide) ** 2 - pos.x ** 2)); } else dive(smooth(7.6, len, t)); }
     const s = this.shake * this.shake * 0.5; pos.x += Math.sin(t * 71) * s; pos.y += Math.sin(t * 83) * s;
     cam.up.set(0, 1, 0); cam.lookAt(look); cam.fov += ((this.trip !== 'dusk' && t > len - 2 ? 62 : 44) - cam.fov) * (t < 0.05 ? 1 : damp(2, dt)); cam.updateProjectionMatrix(); cam.updateMatrixWorld();
+    q.copy(this.globe.quaternion).invert(); this.eye.uCO.value.copy(pos).applyQuaternion(q); this.eye.uLO.value.copy(this.light.value).applyQuaternion(q);
+    for (const m of this.moons) m.renderOrder = m.position.distanceTo(pos) < pos.length() ? 3 : -1; // in front of the air, or behind it
     if (t >= len) this.done = true;
   }
 }
